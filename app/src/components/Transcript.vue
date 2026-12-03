@@ -1,14 +1,16 @@
 <!-- A live transcript: records from the file, then the live part of a remote
-     turn (streamed text, the last error, open asks).  Starts at the newest;
+     turn (the message going out, streamed text, the last error, open asks,
+     what it does now) and the messages waiting.  Starts at the newest;
      follows new lines only while scrolled to the end. -->
 <script setup>
 import {computed, nextTick, onMounted, ref, shallowRef, watch} from 'vue'
-import {state, runs} from '../lib/store.js'
-import {markdown} from '../lib/format.js'
+import {state, runs, now} from '../lib/store.js'
+import {dur, markdown, summary} from '../lib/format.js'
 import {newLog, addRecord} from '../lib/transcript.js'
 import ToolEntry from './ToolEntry.vue'
 import Pre from './Pre.vue'
 import AskPanel from './AskPanel.vue'
+import QueuedMsg from './QueuedMsg.vue'
 
 const props = defineProps({x: Object})
 const box = ref()
@@ -16,6 +18,15 @@ let L = newLog(props.x.path), busy = false, again = false
 const entries = shallowRef(L.entries)
 const run = computed(() => runs.value[props.x.id] || {})
 const partial = computed(() => markdown(run.value.partial || ''))
+const queue = computed(() => (run.value.queue || []).filter(m => m.state !== 'delivered'))
+const sending = computed(() => queue.value.filter(m => m.state === 'sending'))
+const waiting = computed(() => queue.value.filter(m => m.state !== 'sending'))
+const doing = computed(() => {
+  const r = run.value, a = r.activity
+  if (!r.running) return ''
+  const what = a?.kind === 'tool' ? summary(a.name, a.input) : a?.kind === 'writing' ? 'Writing…' : 'Thinking…'
+  return (now.value, `Working ${dur(r.started)} · ${what}`)
+})
 
 const atEnd = () => {
   const b = box.value
@@ -64,13 +75,21 @@ onMounted(pull)
       <div v-else-if="e.k === 'msg'" class="ag-msg" :class="e.cls">{{ e.text }}<Pre v-if="e.out" :text="e.out"/></div>
       <ToolEntry v-else :e="e"/>
     </template>
+    <QueuedMsg v-for="m in sending" :key="m.qid" :id="x.id" :m="m"/>
     <div v-if="run.partial" class="ag-msg assistant" v-html="partial"></div>
     <div v-if="run.error" class="ag-msg err">{{ run.error }}</div>
     <AskPanel v-for="(a, aid) in run.asks" :key="aid" :id="x.id" :aid="aid" :a="a"/>
+    <div v-if="doing" class="doing"><i></i>{{ doing }}</div>
+    <QueuedMsg v-for="m in waiting" :key="m.qid" :id="x.id" :m="m"/>
   </div>
 </template>
 
 <style scoped>
 .ag-tx { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; background: var(--w-sunk);
   border-radius: 4px; font-size: .85rem; }
+.doing { display: flex; gap: 8px; align-items: center; margin: 6px 0; color: var(--w-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doing i { flex: none; width: 9px; height: 9px; border: 2px solid var(--w-saas); border-right-color: transparent;
+  border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
 </style>

@@ -23,6 +23,7 @@ def main(args):
   port = port or workspace.ws.get('port', 8253)
   usage.load_cache()
   agents.seed()
+  if remote.enabled: remote.load()
   for f in (workspace.watch, usage.tokens_loop, usage.limits_loop):
     threading.Thread(target = f, daemon = True).start()
   print(f'jmpdesk at http://localhost:{port}/' + (' (remote)' if remote.enabled else ''), flush = True)

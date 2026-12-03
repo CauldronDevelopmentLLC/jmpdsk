@@ -5,15 +5,20 @@ exits or the session is archived, on an asyncio loop in its own thread:
 background agents and timers live in its process, and turns the session
 starts by itself (an agent finished, a timer fired) stream like any other.
 runs holds what the page sees of each session this server drove: running,
-the text streamed so far, open questions or tool approvals, the last error.'''
+what the turn does now, the text streamed so far, open questions or tool
+approvals, the last error and the message queue.  Messages go out one at a
+time, when the session is idle, and are delivered once the transcript has
+them.  The queue survives restarts in QUEUE.'''
 import asyncio, collections, glob, json, os, threading, time, uuid
 from . import agents, workspace
-from .core import bump, cond, trim
+from .core import bump, cond, read_json, trim
 
 enabled = False
 loop = None
 runs, clients, tasks, waits, commands, mine = {}, {}, {}, {}, {}, set()
+sent = {}  # qid -> transcript size when the message went out
 RECENT = 180  # a session active this recently may be open elsewhere
+QUEUE = os.path.expanduser('~/.cache/jmpdesk/queue.json')
 
 
 def enable():
@@ -35,6 +40,47 @@ def find_transcript(sid):
   return found[0] if found else None
 
 
+def run(sid):
+  'The page state of a session.'
+  return runs.setdefault(sid, dict(running = False, partial = '', asks = {}, error = None,
+    stopping = False, activity = None, queue = []))
+
+
+def save():
+  'Write the queues.  Hold cond.'
+  os.makedirs(os.path.dirname(QUEUE), exist_ok = True)
+  with open(QUEUE + '.tmp', 'w') as f:
+    json.dump({sid: r['queue'] for sid, r in runs.items() if r['queue']}, f)
+  os.replace(QUEUE + '.tmp', QUEUE)
+
+
+def said(prompt, rec):
+  'Is transcript record rec the user saying prompt?'
+  p, c = trim(prompt, 20000).strip(), rec['message'].get('content')
+  texts = [c] if isinstance(c, str) else [b.get('text', '') for b in c or [] if b.get('type') == 'text']
+  # A slash command is recorded as its name in tags
+  return any(t.strip() == p or p.startswith('/') and
+    f'<command-name>{p.split()[0]}</command-name>' in t for t in texts)
+
+
+def check(sid):
+  'Messages that went out are delivered once the transcript has them.  Hold cond.'
+  out = [m for m in run(sid)['queue'] if m['state'] in ('sending', 'failed')]
+  s = agents.sessions.get(sid)
+  if not out or not s: return
+  try:
+    with open(s['path'] if os.path.exists(s['path']) else find_transcript(sid) or '', 'rb') as f:
+      f.seek(min(sent.get(m['qid'], 0) for m in out))
+      recs = [r for r in agents.records(f.read()) if r['type'] == 'user']
+  except OSError: return
+  for m in out:
+    r = next((r for r in recs if m['created'] - 5 < (agents.epoch(r['t']) or 0) and said(m['prompt'], r)), None)
+    if r:
+      recs.remove(r)
+      sent.pop(m['qid'], None)
+      m.update(state = 'delivered', error = None)
+
+
 async def can_use_tool(sid, tool, inp, ctx):
   'AskUserQuestion and tool approvals wait, without a timeout, for the page.'
   aid = ctx.tool_use_id or str(uuid.uuid4())
@@ -51,21 +97,41 @@ async def can_use_tool(sid, tool, inp, ctx):
       changed()
 
 
+def doing(r, kind, **tool):
+  'What the turn does now: thinking, writing or a tool call.  Hold cond.'
+  a = r['activity']
+  same = a and a['kind'] == kind and a.get('name') == tool.get('name')
+  r['activity'] = dict(kind = kind, since = a['since'] if same else time.time(), **tool)
+
+
 def on_message(sid, r, m):
-  from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, UserMessage
+  from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, ToolUseBlock, UserMessage
   if isinstance(m, StreamEvent):
-    e = m.event
+    e, t = m.event, m.event.get('type')
     if m.parent_tool_use_id: return
     with cond:
-      if e.get('type') == 'message_start': r['partial'] = ''
-      elif e.get('type') == 'content_block_delta' and e['delta'].get('type') == 'text_delta':
+      if t == 'message_start':
+        r['partial'] = ''
+        doing(r, 'thinking')
+        check(sid)
+      elif t == 'content_block_start':
+        b = e['content_block']
+        if b['type'] in ('tool_use', 'server_tool_use'): doing(r, 'tool', name = b['name'], input = {})
+        else: doing(r, 'writing' if b['type'] == 'text' else 'thinking')
+      elif t == 'content_block_delta' and e['delta'].get('type') == 'text_delta':
         r['partial'] += e['delta'].get('text', '')
       else: return
       changed()
   elif isinstance(m, (AssistantMessage, UserMessage)):
     # The transcript has it now; the page reads it from there
     with cond:
-      if isinstance(m, AssistantMessage) and not m.parent_tool_use_id: r['partial'] = ''
+      if not m.parent_tool_use_id:
+        if isinstance(m, AssistantMessage):
+          r['partial'] = ''
+          for b in m.content:
+            if isinstance(b, ToolUseBlock): doing(r, 'tool', name = b.name, input = trim(b.input))
+        elif isinstance(m.content, list): doing(r, 'thinking')  # tool results went back
+        check(sid)
       s = agents.sessions.get(sid)
       if s:
         s['last'] = time.time()
@@ -97,8 +163,7 @@ async def read(sid, c):
   from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent
   try:
     async for m in c.receive_messages():
-      r = runs.setdefault(sid, dict(running = False, partial = '', asks = {}, error = None,
-        stopping = False))
+      r = run(sid)
       # System messages also follow a result; only model output starts a turn
       if isinstance(m, (AssistantMessage, StreamEvent)) and not r['running']:
         with cond:  # A turn the session started itself (agent done, timer)
@@ -108,30 +173,39 @@ async def read(sid, c):
       on_message(sid, r, m)
       if isinstance(m, ResultMessage): done(sid)
   except Exception as e:
-    runs.get(sid, {})['error'] = f'{type(e).__name__}: {e}' + ''.join('\n' + l for l in c.stderr)
+    run(sid)['error'] = f'{type(e).__name__}: {e}' + ''.join('\n' + l for l in c.stderr)
   finally:
-    if clients.get(sid) is c: clients.pop(sid, None)
-    tasks.pop(sid, None)
-    done(sid)
+    if tasks.get(sid) is asyncio.current_task(): tasks.pop(sid)
+    # disconnect() took it out on purpose: no turn ended
+    if clients.get(sid) is c:
+      clients.pop(sid)
+      done(sid)
 
 
 def done(sid):
-  'A turn ended; the client stays connected.'
+  '''A turn ended; the client stays connected.  A message sent that the
+  transcript lacks failed.  The next one goes out.'''
   for aid, (fut, s, _, _) in list(waits.items()):
     if s == sid and not fut.done(): loop.call_soon(fut.cancel)
   with cond:
-    r = runs.get(sid)
-    if r: r.update(running = False, partial = '', stopping = False)
+    r = run(sid)
+    r.update(running = False, partial = '', stopping = False, activity = None)
     s = agents.sessions.get(sid)
     if s:
       s['path'] = find_transcript(sid) or s['path']
       s['state'], s['last'] = 'idle', time.time()
       s['title'] = s['title'] or agents.tail_info(s['path'])['title']
       s.update(agents.context_of(s['path']))
+    check(sid)
+    for m in r['queue']:
+      if m['state'] == 'sending': m.update(state = 'failed', error = r['error'] or 'Not in the transcript')
+    r['queue'] = [m for m in r['queue'] if m['state'] != 'delivered']
+    pump(sid)
+    save()
     changed(True)
 
 
-async def turn(sid, prompt, opts):
+async def turn(sid, m, opts):
   r = runs[sid]
   try:
     c = clients.get(sid)
@@ -144,9 +218,9 @@ async def turn(sid, prompt, opts):
       if opts.get('permission_mode') != c.opts.get('permission_mode'):
         await c.set_permission_mode(opts['permission_mode'])
       c.opts.update(model = opts.get('model'), permission_mode = opts.get('permission_mode'))
-    await c.query(prompt)
+    await c.query(m['prompt'])
   except Exception as e:
-    r['error'] = f'{type(e).__name__}: {e}'
+    with cond: r['error'] = m['error'] = f'{type(e).__name__}: {e}'
     done(sid)
 
 
@@ -158,14 +232,54 @@ async def disconnect(sid):
     except Exception: pass
 
 
-def start(sid, prompt, opts):
-  'Start a turn; with cond held.'
-  runs[sid] = dict(running = True, started = time.time(), partial = '', asks = {}, error = None,
-    stopping = False)
+def pump(sid):
+  'Send the next message if the session is idle; a failed one holds the rest.  Hold cond.'
+  r = run(sid)
+  m = next((m for m in r['queue'] if m['state'] != 'delivered'), None)
+  if not m or m['state'] != 'queued' or r['running']: return
+  s = agents.sessions[sid]
+  s['path'] = find_transcript(sid) or s['path']
+  r.update(running = True, started = time.time(), partial = '', asks = {}, error = None,
+    stopping = False, activity = dict(kind = 'thinking', since = time.time()))
+  m['state'] = 'sending'
+  try: sent[m['qid']] = os.path.getsize(s['path'])
+  except OSError: sent[m['qid']] = 0
   mine.add(sid)
-  agents.sessions[sid]['state'] = 'working'
-  asyncio.run_coroutine_threadsafe(turn(sid, prompt, opts), loop)
+  s['state'] = 'working'
+  # A new session's first message creates it
+  opts = dict(m['opts'], **{'resume' if os.path.exists(s['path']) else 'session_id': sid})
+  asyncio.run_coroutine_threadsafe(turn(sid, m, opts), loop)
   changed(True)
+
+
+def enqueue(sid, prompt, opts):
+  'Hold cond.'
+  m = dict(qid = str(uuid.uuid4()), prompt = prompt, opts = opts, created = time.time(),
+    state = 'queued', error = None)
+  run(sid)['queue'].append(m)
+  mine.add(sid)
+  pump(sid)
+  save()
+  changed()
+  return 200, dict(id = sid, qid = m['qid'])
+
+
+def load():
+  'Queue again what was not delivered before a restart.  After agents.seed().'
+  with cond:
+    for sid, q in read_json(QUEUE).items():
+      if sid not in agents.sessions:  # new, or older than a day
+        cwd = q[0]['opts']['cwd']
+        s = agents.session(sid, find_transcript(sid) or path_for(cwd, sid), time.time())
+        s.update(cwd = cwd, repo = agents.repo_of(cwd), keep = True)
+      r = run(sid)
+      r['queue'] = q
+      check(sid)
+      r['queue'] = [m for m in q if m['state'] != 'delivered']
+      for m in r['queue']: m.update(state = 'queued', error = None)
+      pump(sid)
+    save()
+    changed(True)
 
 
 def turn_options(q, cwd):
@@ -179,26 +293,54 @@ def send(q):
   with cond:
     s = agents.sessions.get(sid)
     if not s or not os.path.isdir(s['cwd']): return 404, dict(error = 'Unknown session')
-    if runs.get(sid, {}).get('running'): return 409, dict(error = 'A turn is running')
     try: written = os.path.getmtime(s['path'])
     except OSError: written = 0
     if sid not in mine and not q.get('force') and time.time() - RECENT < max(s['last'], written):
       return 409, dict(warn = 'recent')
-    start(sid, prompt, dict(turn_options(q, s['cwd']), resume = sid))
-  return 200, dict(id = sid)
+    return enqueue(sid, prompt, turn_options(q, s['cwd']))
+
+
+def path_for(cwd, sid):
+  # Claude Code names the project folder after the directory
+  return os.path.join(agents.PROJECTS, ''.join(c if c.isalnum() else '-' for c in cwd), sid + '.jsonl')
 
 
 def new(q):
   cwd = os.path.realpath(os.path.expanduser(q['cwd']))
   if not os.path.isdir(cwd): return 400, dict(error = 'No such directory')
   sid = str(uuid.uuid4())
-  # Claude Code names the project folder after the directory
-  path = os.path.join(agents.PROJECTS, ''.join(c if c.isalnum() else '-' for c in cwd), sid + '.jsonl')
   with cond:
-    s = agents.session(sid, path, time.time())
+    s = agents.session(sid, path_for(cwd, sid), time.time())
     s.update(cwd = cwd, repo = agents.repo_of(cwd), keep = True)
-    start(sid, q['prompt'], dict(turn_options(q, cwd), session_id = sid))
-  return 200, dict(id = sid)
+    return enqueue(sid, q['prompt'], turn_options(q, cwd))
+
+
+def queued(q, *states):
+  'The message q names, if in one of states.  Hold cond.'
+  return next((m for m in runs.get(q['id'], {}).get('queue', [])
+    if m['qid'] == q['qid'] and m['state'] in states), None)
+
+
+def cancel(q):
+  with cond:
+    m = queued(q, 'queued', 'failed')
+    if not m: return 404, dict(error = 'Not queued')
+    runs[q['id']]['queue'].remove(m)
+    pump(q['id'])
+    save()
+    changed()
+  return 200, {}
+
+
+def retry(q):
+  with cond:
+    m = queued(q, 'failed')
+    if not m: return 404, dict(error = 'Not failed')
+    m.update(state = 'queued', error = None)
+    pump(q['id'])
+    save()
+    changed()
+  return 200, {}
 
 
 def answer(q):
@@ -258,6 +400,7 @@ def archive(q):
     move(path, os.path.join(agents.ARCHIVE, os.path.relpath(path, agents.PROJECTS)))
     del agents.sessions[sid]
     runs.pop(sid, None)
+    save()
     changed(True)
   return 200, {}
 
@@ -302,5 +445,5 @@ def dirs():
 def state_json(): return json.dumps(runs)
 
 
-POST = dict(send = send, new = new, answer = answer, stop = stop, archive = archive,
-  restore = restore)
+POST = dict(send = send, new = new, cancel = cancel, retry = retry, answer = answer,
+  stop = stop, archive = archive, restore = restore)

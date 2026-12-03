@@ -56,12 +56,17 @@ def context_of(path):
   return {}
 
 
+def epoch(t):
+  'A transcript timestamp in epoch seconds, or None.'
+  try: return datetime.fromisoformat(t.replace('Z', '+00:00')).timestamp()
+  except (AttributeError, ValueError): return None
+
+
 def first_time(path):
   'Time of the first record in a transcript'
   try:
-    with open(path) as f: t = json.loads(f.readline()).get('timestamp')
-    return datetime.fromisoformat(t.replace('Z', '+00:00')).timestamp()
-  except Exception: return None
+    with open(path) as f: return epoch(json.loads(f.readline()).get('timestamp'))
+  except (OSError, ValueError): return None
 
 
 def session(sid, path, t):

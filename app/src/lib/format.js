@@ -9,6 +9,12 @@ export const ago = t => {
     s < 86400 ? `${s / 3600 | 0}h` : `${s / 86400 | 0}d`
 }
 
+// Time since t: "45s", "2m 13s", "1h 5m"
+export const dur = t => {
+  const s = Math.max(0, Date.now() / 1000 - t) | 0
+  return s < 60 ? `${s}s` : s < 3600 ? `${s / 60 | 0}m ${s % 60}s` : `${s / 3600 | 0}h ${s / 60 % 60 | 0}m`
+}
+
 export const kTok = n => n < 1e3 ? n : n < 1e6 ? `${Math.round(n / 1e3)}k` : `${(n / 1e6).toFixed(2)}M`
 
 // One line for a tool call: "Edit cam-design.html", "Bash: <description>"

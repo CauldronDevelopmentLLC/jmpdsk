@@ -2,7 +2,7 @@
      sent prompts; [/] lists the slash commands. -->
 <script setup>
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
-import {runs, post, notes, queue} from '../lib/store.js'
+import {runs, post, notes} from '../lib/store.js'
 import {confirm} from '../lib/dialog.js'
 import Icon from './Icon.vue'
 import OptsPicker from './OptsPicker.vue'
@@ -47,10 +47,6 @@ function key(e) {
 async function send(force) {
   const prompt = text.value.trim()
   if (!prompt) return
-  if (r.value.running) {
-    queue(id, prompt, opts.value)
-    return text.value = ''
-  }
   const res = await post('send', {id, prompt, ...opts.value, force})
   if (res.warn === 'recent') return await confirm('This session was active in the last ' +
     '3 minutes. It may be open in VS Code; messages can mix. Send anyway?', 'Send') && send(true)
@@ -113,7 +109,7 @@ const commands = {}       // cwd -> promise of the slash command list
       <span class="run" :class="{err}" :data-s="r.running && !err ? 'run' : ''">
         {{ err || (r.running ? r.stopping ? 'Stopping…' : 'Running…' : '') }}</span>
       <button v-if="r.running" class="ag-btn stop" :disabled="r.stopping" @click="stop">Stop</button>
-      <button v-else class="ag-btn pri" @click="send()">Send</button>
+      <button class="ag-btn pri" @click="send()">Send</button>
     </div>
   </div>
 </template>

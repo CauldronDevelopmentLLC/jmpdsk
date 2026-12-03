@@ -158,8 +158,21 @@ while text streams), the first one on connect; `: ping` every 15 s:
     "title": ""}},            // CLI prompt sentence for approvals, may be ""
   "error": null,              // SDK/CLI error + stderr tail, result errors,
                               // or "Stopped."
-  "stopping": false}}         // the owner pressed Stop
+  "stopping": false,          // the owner pressed Stop
+  "activity": {               // what the turn does now; null when idle
+    "kind": "tool",           // tool, thinking or writing
+    "name": "Bash",           // tool only: name and input (strings cut
+    "input": {"command": "npm run build"},  // to 200 characters)
+    "since": 1764800120.0},   // when it started doing this
+  "queue": [{                 // messages not yet in the transcript, in order
+    "qid": "<uuid>", "prompt": "...",
+    "opts": {"cwd", "model"?, "effort"?, "permission_mode"},
+    "created": 1764800100.0,
+    "state": "queued",        // queued, sending, delivered or failed
+    "error": null}]}}         // why it failed
 ```
+
+A session with only queued messages has an entry with `running: false`.
 
 - Run start: the entry appears or `running` turns `true` (`error` resets),
   also for a turn the session starts by itself (an agent finished, a timer
@@ -168,22 +181,44 @@ while text streams), the first one on connect; `: ping` every 15 s:
   server also bumps `agents`, so pages re-pull it.
 - Question asked: a new key in `asks` (the tool_use id). Answered or
   declined: the key leaves.
-- Run end: `running: false`, `partial: ""`, `error` set if it failed.
+- Activity: from the stream. `thinking` from the request until a block
+  starts and after tool results go back, `writing` while text streams,
+  `tool` from a tool_use block's start (input `{}` until the block is whole).
+- Run end: `running: false`, `partial: ""`, `activity: null`, `error` set
+  if it failed.
+
+### Message queue
+
+Every prompt (`send`, `new`) joins its session's queue as `queued`. The first
+one goes out (`sending`) when no turn runs, so one at a time, in order: at
+once when idle, else when the running turn ends (also one the session
+started itself). It is `delivered` once a user record with its text (a
+slash command: its `<command-name>`) is in the transcript, and leaves the
+queue when its turn ends. A message still `sending` when its turn ends, or
+whose send raised, is `failed` with `error`; it holds the messages behind it
+until it is retried or cancelled. The queue is kept in
+`~/.cache/jmpdesk/queue.json`; on start, every message not in the transcript
+is `queued` again and sent.
 
 ### POST
 
 Errors: `{"error": "..."}` with 400/404/409/500.
 
-- `/_remote/send` `{id, prompt, model?, effort?, mode?, force?}` → `{id}`.
-  Resumes session `id` in its cwd. `model`: alias or id; `effort`: low,
-  medium, high, xhigh, max (a new effort restarts the session's client,
-  which ends its background agents and timers); `mode`: default, acceptEdits, plan, auto,
-  dontAsk, bypassPermissions (default bypassPermissions). 409
-  `{"error": "A turn is running"}`. 409 `{"warn": "recent"}` when the
-  session was not driven by this server and had a hook event or transcript
-  write in the last 3 minutes: confirm, then resend with `force: true`.
-- `/_remote/new` `{cwd, prompt, model?, effort?, mode?}` → `{id}`. A new
-  session in directory `cwd`; it is in `sessions` at once.
+- `/_remote/send` `{id, prompt, model?, effort?, mode?, force?}` →
+  `{id, qid}`. Queues the prompt for session `id`, resumed in its cwd, also
+  while a turn runs. `model`: alias or id; `effort`: low, medium, high,
+  xhigh, max (a new effort restarts the session's client, which ends its
+  background agents and timers); `mode`: default, acceptEdits, plan, auto,
+  dontAsk, bypassPermissions (default bypassPermissions). The options apply
+  when the message goes out. 409 `{"warn": "recent"}` when the session was
+  not driven by this server and had a hook event or transcript write in the
+  last 3 minutes: confirm, then resend with `force: true`.
+- `/_remote/new` `{cwd, prompt, model?, effort?, mode?}` → `{id, qid}`. A
+  new session in directory `cwd`; it is in `sessions` at once.
+- `/_remote/cancel` `{id, qid}` → `{}`. Removes a `queued` or `failed`
+  message. 404 when it is not one.
+- `/_remote/retry` `{id, qid}` → `{}`. Queues a `failed` message again, in
+  its place. 404 when it is not one.
 - `/_remote/answer` `{id, ask, answers?, notes?, deny?}` → `{}`.
   AskUserQuestion: `answers` maps each question text to the chosen label,
   labels joined with ", " for multiSelect, or the "Other" text; `notes` maps

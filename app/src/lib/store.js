@@ -71,28 +71,12 @@ export function itemInfo(item) {
     title: !x ? item.slice(0, 8) : x.kind === 'timers' ? `${x.session}: timers` : x.desc}
 }
 
-// Prompts typed while a reply ran go out when it ends
-const queued = {}  // id -> {prompt, opts}
-export function queue(id, prompt, opts) {
-  queued[id] = {prompt, opts}
-  notes[id] = `Queued: "${prompt.slice(0, 60)}" goes out when this reply ends.`
-}
-
-function onRuns(r) {
-  runs.value = r
-  for (const [id, q] of Object.entries(queued)) if (!r[id]?.running) {
-    delete queued[id]
-    post('send', {id, prompt: q.prompt, ...q.opts, force: true})
-      .then(res => notes[id] = res.error ? 'Queued message not sent: ' + res.error : '')
-  }
-}
-
 let remoteEvents
 function onAgents(s) {
   state.value = s
   if (s.remote && !remoteEvents) {
     remoteEvents = new EventSource('/_remote/events')
-    remoteEvents.onmessage = e => onRuns(JSON.parse(e.data))
+    remoteEvents.onmessage = e => runs.value = JSON.parse(e.data)
   }
 }
 
