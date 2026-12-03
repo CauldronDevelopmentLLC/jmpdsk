@@ -1,0 +1,94 @@
+<!-- The left tree: Agents (sessions with their agents and timers, archived
+     sessions) and Docs (by project) -->
+<script setup>
+import {computed} from 'vue'
+import {state, nodes, workspace, post} from '../lib/store.js'
+import {layout, openItem, selTab, toggle} from '../lib/layout.js'
+import {openDialog, confirm, fail} from '../lib/dialog.js'
+import TreeHead from './TreeHead.vue'
+import AgentRow from './AgentRow.vue'
+import Icon from './Icon.vue'
+import NewSessionDialog from './NewSessionDialog.vue'
+
+const sel = computed(() => selTab(layout.groups[layout.active] || {tabs: []})?.item)
+
+// Running first, then newest start
+const byRun = (a, b) => (b.run - a.run) || (b.started - a.started)
+
+const sessions = computed(() => state.value.sessions.map(s => {
+  const x = nodes.value.get(s.id)
+  const agents = s.agents.map(a => nodes.value.get(a.id))
+    .filter(a => !layout.hideDone || a.run || a.id === sel.value).sort(byRun)
+  const t = nodes.value.get('timers:' + s.id)
+  return {x, kids: t ? [t, ...agents] : agents}
+}).sort((a, b) => byRun(a.x, b.x)))
+
+const archived = computed(() => (state.value.archived || []).map(a => nodes.value.get(a.id))
+  .sort((a, b) => b.last - a.last))
+
+const rm = computed(() => state.value.remote)
+const projectOpen = p => layout.open['p:' + p.path] !== false
+const toggleProject = p => layout.open['p:' + p.path] = !projectOpen(p)
+
+async function act(a, x) {
+  if (!await confirm(a === 'archive' ? `Archive "${x.desc}"? It moves to ~/.claude/archive.` :
+    `Restore "${x.desc}" to ~/.claude/projects?`, a === 'archive' ? 'Archive' : 'Restore')) return
+  const r = await post(a, {id: x.id})
+  if (r.error) fail(r.error)
+}
+
+async function newSession() {
+  const f = await openDialog(NewSessionDialog)
+  if (!f) return
+  const r = await post('new', f)
+  if (r.error) return fail(r.error)
+  openItem(r.id)
+}
+</script>
+
+<template>
+  <nav class="tree" :class="{rm}">
+    <TreeHead top label="Agents" :open="layout.open.agents" @toggle="toggle('agents')">
+      <button v-if="rm" class="ag-icon" title="New session" @click="newSession"><Icon n="add"/></button>
+      <label class="hide"><input v-model="layout.hideDone" type="checkbox"> Hide finished</label>
+    </TreeHead>
+    <template v-if="layout.open.agents">
+      <template v-for="s in sessions" :key="s.x.id">
+        <AgentRow :x="s.x" :sel="s.x.id === sel" @open="openItem" @act="act"/>
+        <AgentRow v-for="k in s.kids" :key="k.id" :x="k" :sel="k.id === sel" @open="openItem"/>
+      </template>
+      <p v-if="!sessions.length" class="ag-mut none">No sessions.</p>
+      <template v-if="archived.length">
+        <TreeHead :label="`Archived ${archived.length}`" :open="!!layout.open.archived"
+          @toggle="toggle('archived')"/>
+        <template v-if="layout.open.archived">
+          <AgentRow v-for="x in archived" :key="x.id" :x="x" :sel="x.id === sel" @open="openItem" @act="act"/>
+        </template>
+      </template>
+    </template>
+
+    <TreeHead top label="Docs" :open="layout.open.docs" @toggle="toggle('docs')"/>
+    <template v-if="layout.open.docs">
+      <template v-for="p in workspace.docs" :key="p.path">
+        <TreeHead :label="p.project" :title="p.path" :open="projectOpen(p)" @toggle="toggleProject(p)"/>
+        <template v-if="projectOpen(p)">
+          <div v-for="d in p.docs" :key="d.url" class="doc" :class="{sel: 'doc:' + d.url === sel}"
+            :title="d.url" @click="openItem('doc:' + d.url)"><Icon n="doc"/><span>{{ d.title }}</span></div>
+        </template>
+      </template>
+      <p v-if="!workspace.docs.length" class="ag-mut none">No docs.</p>
+    </template>
+  </nav>
+</template>
+
+<style scoped>
+.tree { box-sizing: border-box; overflow: auto; min-height: 0; padding: .25rem .5rem 1rem; font-size: .88rem; }
+.hide { display: flex; gap: 4px; align-items: center; font-size: .8rem; color: var(--w-muted); cursor: pointer; }
+.none { margin: .25rem 1.4rem; }
+.doc { display: flex; gap: 6px; align-items: center; padding: 3px 6px 3px 1.4rem; border-radius: 4px;
+  cursor: pointer; }
+.doc .ic { color: var(--w-muted); flex: none; }
+.doc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+.doc.sel { background: color-mix(in srgb, var(--w-saas) 18%, transparent); }
+</style>

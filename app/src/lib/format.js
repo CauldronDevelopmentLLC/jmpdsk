@@ -1,0 +1,149 @@
+// Text helpers: escaping, ages, tool summaries, small markdown, shell highlighting
+export const esc = s => String(s ?? '').replace(/[&<>"]/g, c =>
+  ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c])
+export const base = p => String(p || '').split('/').pop()
+
+export const ago = t => {
+  const s = Math.max(0, Date.now() / 1000 - t)
+  return s < 60 ? `${s | 0}s` : s < 3600 ? `${s / 60 | 0}m` :
+    s < 86400 ? `${s / 3600 | 0}h` : `${s / 86400 | 0}d`
+}
+
+export const kTok = n => n < 1e3 ? n : n < 1e6 ? `${Math.round(n / 1e3)}k` : `${(n / 1e6).toFixed(2)}M`
+
+// One line for a tool call: "Edit cam-design.html", "Bash: <description>"
+export function summary(name, i) {
+  i = i || {}
+  if (name === 'AskUserQuestion' && i.questions)
+    return 'AskUserQuestion: ' + (i.questions[0]?.header || i.questions[0]?.question || '')
+  if (i.file_path || i.notebook_path) return `${name} ${base(i.file_path || i.notebook_path)}`
+  const s = (name === 'Bash' && i.description) || i.command || i.description ||
+    i.pattern || i.url || i.query || i.skill || i.prompt ||
+    Object.values(i).find(v => typeof v === 'string') || ''
+  return name + (s ? ': ' + String(s).split('\n')[0].slice(0, 120) : '')
+}
+
+export const fields = i => Object.entries(i || {}).map(([k, v]) =>
+  `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')
+
+export const resultText = c => typeof c === 'string' ? c : (c || []).map(b =>
+  b.type === 'text' ? b.text : `[${b.type}]`).join('\n')
+
+// Image paths in escaped text become links that open the image in a dialog;
+// with file, its base name (as in "Read agents.png") links to that file
+const IMG = /\.(?:png|jpe?g|gif|webp|svg)$/i
+const imgLink = (path, text) =>
+  `<a class="ag-img" href="/_image?path=${encodeURIComponent(path)}">${text}</a>`
+export function linkImages(html, file) {
+  if (file && IMG.test(file)) {
+    const b = esc(base(file)), i = html.lastIndexOf(b)
+    return i < 0 ? html : html.slice(0, i) + imgLink(file, b) + html.slice(i + b.length)
+  }
+  return html.replace(/(\/[\w./-]+\.(?:png|jpe?g|gif|webp|svg))\b/gi, m => imgLink(m, m))
+}
+
+// Shell syntax highlighting: commands, keywords, flags, strings, variables,
+// operators and comments
+const SH_KEYWORDS = new Set(('if then else elif fi for while until do done case esac in ' +
+  'function return export local set exit').split(' '))
+const SH_TOKEN = new RegExp([
+  /(?<comment>(?<=^|\s)#[^\n]*)/, /(?<str>'[^']*'|"(?:\\.|[^"\\])*")/,
+  /(?<var>\$\{[^}]*\}|\$\(|\$[\w?@#*!]+)/, /(?<op>\|\||&&|;;|[|;&<>()]+|\n)/,
+  /(?<word>[^\s'"$|;&<>()#]+(?:#[^\s'"$|;&<>()]*)*)/, /(?<space>[ \t]+|\\\n|.)/,
+].map(r => r.source).join('|'), 'gs')
+
+export function shell(text) {
+  let out = '', start = true
+  for (const m of text.matchAll(SH_TOKEN)) {
+    const [k, v] = Object.entries(m.groups).find(([, v]) => v !== undefined)
+    let cls = {comment: 'c', str: 's', var: 'v', op: 'o'}[k]
+    if (k === 'word') {
+      if (SH_KEYWORDS.has(v)) cls = 'k'
+      else if (start && !/=/.test(v)) {cls = 'x'; start = false}
+      else if (/^-/.test(v)) cls = 'f'
+      else if (/^\d+$/.test(v)) cls = 'n'
+      if (cls === 'k') start = /^(if|then|else|elif|do|while|until)$/.test(v)
+    } else if (k === 'op') start = v !== ')' && v !== '>' && v !== '>>' && !/^\d?>/.test(v)
+    else if (k === 'var' && v === '$(') start = true
+    out += cls ? `<span class="sh-${cls}">${esc(v)}</span>` : esc(v)
+  }
+  return out
+}
+
+// Small markdown: fenced code, headings, tables, lists, quotes, paragraphs;
+// inline code, bold, italic and links.  Input is escaped first.
+export const inline = t => esc(t)
+  .replace(/`([^`]+)`/g, '<code>$1</code>')
+  .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+  .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<i>$2</i>')
+  .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) =>
+    /^(https?:|\/|#|[\w.-]+(\/|$))/.test(u) ? `<a href="${u}" target="_blank">${t}</a>` : m)
+
+export function markdown(text) {
+  const out = [], lines = text.split('\n')
+  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim()))
+  for (let i = 0; i < lines.length;) {
+    const l = lines[i]
+    if (/^\s*```/.test(l)) {
+      const code = []
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i])
+      out.push(`<pre>${esc(code.join('\n'))}</pre>`); i++
+    } else if (/^#{1,6}\s/.test(l)) {
+      out.push(`<p class="ag-h">${inline(l.replace(/^#+\s*/, ''))}</p>`); i++
+    } else if (/^\s*\|/.test(l) && /^\s*\|?\s*:?-+/.test(lines[i + 1] || '')) {
+      const head = cells(l), body = []
+      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) body.push(cells(lines[i]))
+      out.push('<table class="ag-md-t"><tr>' + head.map(c => `<th>${c}</th>`).join('') + '</tr>' +
+        body.map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>')
+    } else if (/^\s*([-*]|\d+\.)\s/.test(l)) {
+      // A list; deeper indentation nests
+      const stack = []
+      for (; i < lines.length && (/^\s*([-*]|\d+\.)\s/.test(lines[i]) ||
+          (/^\s{2,}\S/.test(lines[i]) && stack.length)); i++) {
+        const m = lines[i].match(/^(\s*)([-*]|\d+\.)\s+(.*)$/)
+        if (!m) {out.push(' ' + inline(lines[i].trim())); continue}
+        const depth = m[1].length, tag = /\d/.test(m[2]) ? 'ol' : 'ul'
+        while (stack.length && depth < stack.at(-1).depth) out.push(`</li></${stack.pop().tag}>`)
+        if (!stack.length || depth > stack.at(-1).depth) {stack.push({depth, tag}); out.push(`<${tag}><li>`)}
+        else out.push('</li><li>')
+        out.push(inline(m[3]))
+      }
+      while (stack.length) out.push(`</li></${stack.pop().tag}>`)
+    } else if (/^>\s?/.test(l)) {
+      const q = []
+      for (; i < lines.length && /^>\s?/.test(lines[i]); i++) q.push(lines[i].replace(/^>\s?/, ''))
+      out.push(`<blockquote>${markdown(q.join('\n'))}</blockquote>`)
+    } else if (!l.trim()) i++
+    else {
+      const p = []
+      for (; i < lines.length && lines[i].trim() &&
+          !/^(\s*```|#{1,6}\s|\s*\||\s*([-*]|\d+\.)\s|>)/.test(lines[i]); i++)
+        p.push(inline(lines[i]))
+      out.push(`<p>${p.join('<br>')}</p>`)
+    }
+  }
+  return out.join('')
+}
+
+// A cron schedule in words where easy, else the cron text
+export function cronText(cron) {
+  const f = String(cron || '').trim().split(/\s+/)
+  if (f.length !== 5) return cron
+  const [m, h, dom, mon, dow] = f, rest = dom === '*' && mon === '*' && dow === '*'
+  const every = (n, one, many) => n === 1 ? `every ${one}` : `every ${n} ${many}`
+  let n
+  if (rest && h === '*' && (m === '*' || (n = m.match(/^\*\/(\d+)$/))))
+    return every(n ? +n[1] : 1, 'minute', 'min')
+  if (rest && /^\d+$/.test(m) && (h === '*' || (n = h.match(/^\*\/(\d+)$/))))
+    return every(n ? +n[1] : 1, 'hour', 'h') + ` at :${m.padStart(2, '0')}`
+  if (rest && /^\d+$/.test(m) && /^\d+$/.test(h))
+    return `daily at ${h.padStart(2, '0')}:${m.padStart(2, '0')}`
+  return cron
+}
+
+// Seconds until t as "3m 12s", "1h 4m"
+export function until(t) {
+  const s = Math.max(0, t - Date.now() / 1000 | 0)
+  return s < 60 ? `${s}s` : s < 3600 ? `${s / 60 | 0}m ${s % 60}s` :
+    s < 86400 ? `${s / 3600 | 0}h ${(s % 3600) / 60 | 0}m` : `${s / 86400 | 0}d ${(s % 86400) / 3600 | 0}h`
+}

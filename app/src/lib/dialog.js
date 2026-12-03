@@ -1,0 +1,21 @@
+// One modal dialog at a time: a component, its props and a promise for its result
+import {markRaw, shallowRef} from 'vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+
+export const dialog = shallowRef(null)
+
+export function openDialog(is, props = {}) {
+  return new Promise(resolve => {
+    dialog.value?.resolve()
+    dialog.value = {is: markRaw(is), props, resolve}
+  })
+}
+
+export function closeDialog(v) {
+  const d = dialog.value
+  dialog.value = null
+  d?.resolve(v)
+}
+
+export const confirm = (text, ok) => openDialog(ConfirmDialog, {text, ok})
+export const fail = text => openDialog(ConfirmDialog, {text, ok: 'OK', error: true})

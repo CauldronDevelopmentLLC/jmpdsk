@@ -1,0 +1,42 @@
+<!-- A session or agent: title with state and details, the running tool,
+     status lines, the live transcript and, in remote mode, the input -->
+<script setup>
+import {computed} from 'vue'
+import {state, nodes, now, busyText} from '../lib/store.js'
+import {ago} from '../lib/format.js'
+import {openDialog} from '../lib/dialog.js'
+import Icon from './Icon.vue'
+import Transcript from './Transcript.vue'
+import PromptInput from './PromptInput.vue'
+import InfoDialog from './InfoDialog.vue'
+
+const props = defineProps({id: String})
+const x = computed(() => nodes.value.get(props.id))
+
+const busy = computed(() => (now.value, x.value && busyText(x.value)))
+const lines = computed(() => (now.value, (x.value?.status || []).slice().reverse()
+  .map(s => ({text: s[1], age: ago(s[0])}))))
+</script>
+
+<template>
+  <div v-if="x" class="agent">
+    <h2><span class="t">{{ x.desc }}</span> <span class="pg-pill" :data-s="x.st">{{ x.st }}</span>
+      <button class="ag-icon" title="Details" @click="openDialog(InfoDialog, {id})"><Icon n="info"/></button></h2>
+    <div v-if="busy" class="busy ag-mono">⏳ {{ busy }}</div>
+    <div v-if="lines.length" class="stat">
+      <div v-for="(l, i) in lines" :key="i">{{ l.text }} <span class="ag-mut">{{ l.age }}</span></div>
+    </div>
+    <Transcript :x="x"/>
+    <PromptInput v-if="state.remote && x.kind === 'session'" :key="x.id" :x="x"/>
+  </div>
+  <p v-else class="ag-mut gone">This agent is no longer listed.</p>
+</template>
+
+<style scoped>
+.agent { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: .75rem 1.25rem; gap: .5rem; }
+h2 { margin: 0; font-size: 1.15rem; display: flex; gap: 10px; align-items: center; }
+h2 .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.busy { color: var(--w-warn); font-size: .82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat { font-size: .82rem; max-height: 6.5em; overflow: auto; flex: none; }
+.gone { margin: 1rem 1.25rem; }
+</style>
