@@ -1,0 +1,191 @@
+# jmpdesk HTTP API
+
+`jmpdesk serve [workspace.json] [--remote] [--port N]` serves one workspace
+on 127.0.0.1 (default port: the workspace's `port`, else 8253). JSON bodies
+and responses. `Cache-Control: no-store` everywhere.
+
+## Workspace
+
+Default file `~/projects/jmpdesk.json`; paths are relative to `projects`:
+
+```json
+{"title": "CAMotics", "projects": "~/projects",
+ "docs": ["camotics-online/docs", "jmpsaas/design"],
+ "progress": "camotics-online/docs/progress.json", "port": 8253}
+```
+
+The server watches the file; edits change the mounts without a restart
+(`port` needs one).
+
+## Static paths
+
+- `/<doc path>/...`: each doc folder, e.g. `/camotics-online/docs/plan.html`,
+  `/jmpsaas/design/email.html`. A folder URL serves its `index.html` or
+  `plan.html`. Served HTML gets the live-reload script (below) unless the
+  URL contains `noreload`.
+- `/_/widgets.js`, `/_/widgets.css`, `/_/agents.js`, `/_/agents.html`: the
+  shared widgets. `/_/progress.json`: the workspace's progress file.
+- `/`: the app (`app/dist/`). Other paths under `/` that are not a file in
+  `app/dist/` and have no extension get `app/dist/index.html` (history
+  routing). Without `app/dist/`, `/` redirects to the first doc folder.
+
+## GET /_workspace
+
+```json
+{"title": "CAMotics", "docs": [
+  {"project": "camotics-online", "path": "camotics-online/docs",
+   "url": "/camotics-online/docs/",
+   "docs": [{"url": "/camotics-online/docs/plan.html", "title": "..."}]}]}
+```
+
+`title` is the page's `<title>`, else its file name. Docs in subfolders are
+included (`/camotics-online/docs/engine/x.html`), sorted by URL.
+
+## GET /_docs
+
+`["/camotics-online/docs/plan.html", ...]`: every served HTML page.
+
+## GET /_events (SSE)
+
+- Unnamed (`onmessage`): `["/camotics-online/docs/plan.html", ...]`, the URLs
+  of changed files. A widgets file or the progress file also appears under
+  `/_/`. Live reload reloads a page when one of them is the page or a
+  resource it loaded, and keeps its scroll position.
+- `workspace`: the `/_workspace` body, when a doc is added, removed or
+  retitled, or the workspace file changes.
+- `agents` (only with `?agents`): the `/_agents` body on every change.
+- `: ping` every 15 s. No event on connect: fetch the GETs first.
+
+The injected script stores its EventSource in `window.DOCS_EVENTS`.
+
+## Agents
+
+Claude Code hooks POST to `/_hook` (all events), the statusLine command
+(`bin/statusline`) POSTs to `/_statusline`, `bin/status "<name>" "<line>"`
+POSTs `name`, `line` (form encoded) to `/_status`. Each answers an empty 200.
+
+### GET /_agents
+
+```json
+{"sessions": [{"id", "path", "cwd", "repo", "title", "started", "last",
+   "state": "idle|working|ended", "tool": {"name", "input"} | null,
+   "model", "ctx", "keep"?, "timers": [...],
+   "agents": [{"id", "path", "started", "last", "finished", "desc", "type",
+     "tool", "model", "ctx"}]}],
+ "archived": [{"id", "path", "cwd", "repo", "title", "started", "last",
+   "state": "archived", "agents": []}],
+ "status": {"<name>": [[epoch s, "line"], ...]},   // last 5 per name
+ "usage": {"limits": [{"kind", "group", "percent", "severity", "resets_at",
+   "model"}], "updated"},
+ "windows": {"<model id>": context window tokens},
+ "tokens": {"five_hour": {"calls", "input", "cached", "output"}, "seven_day": {...}},
+ "remote": false, "mine": ["<session id>", ...]}
+```
+
+Times are epoch seconds. Sessions: last 24 h, plus `keep` ones.
+
+`timers`: the session's Claude Code scheduled jobs (CronCreate), sorted by
+`next`:
+
+```json
+{"id": "9c4fea2b", "cron": "*/13 * * * *", "prompt": "...",
+ "recurring": true, "durable": false, "created": 1764800000.0,
+ "next": 1764800780.0}
+```
+
+`next` is the next fire time computed from the 5-field cron in local time
+(null if it never matches). A timer leaves on CronDelete, when a one-shot's
+fire time passes, on SessionEnd, and 7 days after `created` (Claude Code's
+own expiry for recurring jobs). Durable jobs are also read from
+`<cwd>/.claude/scheduled_tasks.json`. On startup timers are rebuilt from the
+transcripts of the sessions it lists.
+
+### GET /_log?path=<transcript>&offset=<n>
+
+`{offset, size, lines: [{type, t, message, ask?}]}`. `offset` < 0 (default):
+the last 200 records. Only `.jsonl` under `~/.claude/projects` or
+`~/.claude/archive`.
+
+### GET /_image?path=<file>
+
+An image file under the projects folder or `/tmp/claude-<uid>/`.
+
+## Remote mode (`--remote`)
+
+The server drives Claude Code sessions through the Claude Agent SDK
+(`.venv`; `bin/jmpdesk` re-runs itself under that Python). One SDK client
+(one `claude` process) per turn, at most one turn per session. Without
+`--remote` every `/_remote/*` path is 404. `/_remote/*` answers 403 unless
+`Host` is `localhost:<port>` or `127.0.0.1:<port>` and `Origin`, if sent, is
+`http://<Host>`.
+
+### State in /_agents (all modes)
+
+- `remote`: `true` in remote mode.
+- `mine`: ids of sessions this server has driven since it started.
+- Sessions this server runs a turn for are `working`, then `idle`. New
+  sessions have `keep: true` and are listed even when older than 24 h;
+  restored ones too.
+- `archived[]`: every session under `~/.claude/archive/<project dir>/`, not
+  in `sessions`. `/_log` reads these too.
+
+### GET /_remote/events (SSE)
+
+Unnamed events, each the whole turn state, on every change (at most ~10/s
+while text streams), the first one on connect; `: ping` every 15 s:
+
+```json
+{"<session id>": {
+  "running": true,            // a turn runs; false after it ends
+  "started": 1764800000.0,    // turn start, epoch s
+  "partial": "text so far",   // top-level assistant text being streamed;
+                              // "" when the message lands in the transcript
+  "asks": {"<ask id>": {      // open questions and tool approvals
+    "tool": "AskUserQuestion",// or a tool needing approval (Bash, Edit, ...)
+    "input": {"questions": [{"question": "...", "header": "...",
+      "multiSelect": false, "options": [{"label": "...", "description": "..."}]}]},
+    "title": ""}},            // CLI prompt sentence for approvals, may be ""
+  "error": null,              // SDK/CLI error + stderr tail, result errors,
+                              // or "Stopped."
+  "stopping": false}}         // the owner pressed Stop
+```
+
+- Run start: the entry appears or `running` turns `true` (`error` resets).
+- Streaming: `partial` grows; the finished message comes from `/_log`; the
+  server also bumps `agents`, so pages re-pull it.
+- Question asked: a new key in `asks` (the tool_use id). Answered or
+  declined: the key leaves.
+- Run end: `running: false`, `partial: ""`, `error` set if it failed.
+
+### POST
+
+Errors: `{"error": "..."}` with 400/404/409/500.
+
+- `/_remote/send` `{id, prompt, model?, effort?, mode?, force?}` → `{id}`.
+  Resumes session `id` in its cwd. `model`: alias or id; `effort`: low,
+  medium, high, xhigh, max; `mode`: default, acceptEdits, plan, auto,
+  dontAsk, bypassPermissions (default bypassPermissions). 409
+  `{"error": "A turn is running"}`. 409 `{"warn": "recent"}` when the
+  session was not driven by this server and had a hook event or transcript
+  write in the last 3 minutes: confirm, then resend with `force: true`.
+- `/_remote/new` `{cwd, prompt, model?, effort?, mode?}` → `{id}`. A new
+  session in directory `cwd`; it is in `sessions` at once.
+- `/_remote/answer` `{id, ask, answers?, notes?, deny?}` → `{}`.
+  AskUserQuestion: `answers` maps each question text to the chosen label,
+  labels joined with ", " for multiSelect, or the "Other" text; `notes` maps
+  question text to a note. Tool approval: `{}` allows. `deny: true` declines
+  a question or denies a tool. 404 when the ask is gone.
+- `/_remote/stop` `{id}` → `{}`. Interrupts the turn, denies open asks, and
+  after 5 s ends the turn's `claude` process if still running.
+- `/_remote/archive` `{id}` → `{}`. Moves `<id>.jsonl` and `<id>/` to
+  `~/.claude/archive/<project dir>/`. 409 while a turn runs; never
+  overwrites.
+- `/_remote/restore` `{id}` → `{}`. Moves an archived session back. 409 if
+  the original path exists.
+
+### GET
+
+- `/_remote/dirs` → `["<projects>/<dir>", ...]`: the workspace's projects.
+- `/_remote/commands?cwd=<dir>` → `[{name, description, hint}]`: the slash
+  commands the CLI offers there, without a model call; cached per directory.
+  Insert as `/<name> `.
