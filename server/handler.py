@@ -1,7 +1,7 @@
 'HTTP: docs, widgets and the app; agents, hooks and SSE; remote mode.  See API.md.'
-import http.server, json, mimetypes, os, socketserver, time
+import http.server, json, mimetypes, os, socketserver, sys, time
 from urllib.parse import parse_qs, unquote, urlparse
-from . import agents, remote, usage, workspace
+from . import agents, auth, remote, usage, workspace
 from .core import bump, cond, versions
 
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -9,6 +9,13 @@ IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+  def setup(self):
+    if self.server.tls:  # here, not in accept(): a slow client holds up no other
+      self.request.settimeout(10)
+      self.request.do_handshake()
+      self.request.settimeout(None)
+    super().setup()
+
   def end_headers(self):
     self.send_header('Cache-Control', 'no-store')
     super().end_headers()
@@ -29,18 +36,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     self.send_header('Location', url)
     self.end_headers()
 
-  def local(self):
-    'A request from a page of this server: no other site, no DNS rebinding.'
-    port = self.server.server_address[1]
-    host, origin = self.headers.get('Host'), self.headers.get('Origin')
-    return host in (f'localhost:{port}', f'127.0.0.1:{port}') and origin in (None, 'http://' + host)
-
   def do_POST(self):
+    how = auth.check(self)
+    if not how: return
+    # A browser's POST must come from a page of this server; scripts use the token
+    if how == 'cookie' and not auth.same_origin(self): return self.send_error(403)
     data = self.rfile.read(int(self.headers.get('Content-Length', 0)))
     if self.path.startswith('/_remote/'):
       f = remote.POST.get(self.path[9:])
       if not remote.enabled or not f: return self.send_error(404)
-      if not self.local(): return self.send_error(403)
       try: code, body = f(json.loads(data))
       except (ValueError, KeyError, TypeError): return self.send_error(400)
       except OSError as e: code, body = 500, dict(error = str(e))
@@ -62,6 +66,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     self.end_headers()
 
   def do_GET(self):
+    if not auth.check(self): return
     url = urlparse(self.path)
     q = parse_qs(url.query)
     if url.path == '/_events': return self.events('agents' in url.query)
@@ -76,11 +81,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if url.path == '/_image': return self.image(q.get('path', [''])[0])
     if url.path.startswith('/_remote/'):
       if not remote.enabled: return self.send_error(404)
-      if not self.local(): return self.send_error(403)
       if url.path == '/_remote/events': return self.remote_events()
       if url.path == '/_remote/dirs': return self.send_json(remote.dirs())
       if url.path == '/_remote/commands':
         try: return self.send_json(remote.slash_commands(q['cwd'][0]))
+        except Exception as e: return self.send_json(dict(error = str(e)), 500)
+      if url.path == '/_remote/models':
+        try: return self.send_json(remote.models(q.get('cwd', [workspace.projects])[0]))
         except Exception as e: return self.send_json(dict(error = str(e)), 500)
       return self.send_error(404)
 
@@ -117,12 +124,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     with open(path, 'rb') as f: self.send_body(f.read(), kind)
 
   def stream(self, step):
-    'SSE: write what step() returns, or a ping, until the client leaves.'
+    'SSE: write what step() returns, or a ping, until the client leaves or the token changes.'
     self.send_response(200)
     self.send_header('Content-Type', 'text/event-stream')
     self.end_headers()
+    token = auth.token()  # a new one ends the stream; the client must sign in again
     try:
-      while True:
+      while token == auth.token():
         msg, pause = step()
         self.wfile.write(msg or b': ping\n\n')
         self.wfile.flush()
@@ -164,3 +172,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
   daemon_threads = True
   allow_reuse_address = True
+  tls = False
+
+  def handle_error(self, request, address):
+    # Failed handshakes (untrusted cert, plain HTTP) and dropped clients: no traceback
+    if not isinstance(sys.exc_info()[1], OSError): super().handle_error(request, address)

@@ -15,7 +15,7 @@ from .core import bump, cond, read_json, trim
 
 enabled = False
 loop = None
-runs, clients, tasks, waits, commands, mine = {}, {}, {}, {}, {}, set()
+runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: cwd -> CLI server info
 sent = {}  # qid -> transcript size when the message went out
 RECENT = 180  # a session active this recently may be open elsewhere
 QUEUE = os.path.expanduser('~/.cache/jmpdesk/queue.json')
@@ -63,6 +63,19 @@ def said(prompt, rec):
     f'<command-name>{p.split()[0]}</command-name>' in t for t in texts)
 
 
+def steered(data):
+  'Messages sent during a turn: the CLI records them as queued_command attachments.'
+  out = []
+  for line in data.splitlines():
+    if b'queued_command' not in line: continue
+    try: r = json.loads(line)
+    except ValueError: continue
+    a = r.get('attachment') or {}
+    if r.get('type') == 'attachment' and a.get('type') == 'queued_command':
+      out.append(dict(type = 'user', t = r.get('timestamp'), message = dict(content = a.get('prompt', ''))))
+  return out
+
+
 def check(sid):
   'Messages that went out are delivered once the transcript has them.  Hold cond.'
   out = [m for m in run(sid)['queue'] if m['state'] in ('sending', 'failed')]
@@ -71,8 +84,9 @@ def check(sid):
   try:
     with open(s['path'] if os.path.exists(s['path']) else find_transcript(sid) or '', 'rb') as f:
       f.seek(min(sent.get(m['qid'], 0) for m in out))
-      recs = [r for r in agents.records(f.read()) if r['type'] == 'user']
+      data = f.read()
   except OSError: return
+  recs = [r for r in agents.records(data) if r['type'] == 'user'] + steered(data)
   for m in out:
     r = next((r for r in recs if m['created'] - 5 < (agents.epoch(r['t']) or 0) and said(m['prompt'], r)), None)
     if r:
@@ -152,7 +166,7 @@ async def connect(sid, opts):
   await c.connect()
   c.stderr, c.opts = stderr, opts
   info = await c.get_server_info()
-  if info: commands[opts['cwd']] = info.get('commands', [])
+  if info: infos[opts['cwd']] = info
   clients[sid] = c
   tasks[sid] = asyncio.ensure_future(read(sid, c))
   return c
@@ -172,6 +186,13 @@ async def read(sid, c):
           changed(True)
       on_message(sid, r, m)
       if isinstance(m, ResultMessage): done(sid)
+      elif any(q['state'] == 'sending' for q in r['queue']):
+        with cond:
+          check(sid)
+          if any(q['state'] == 'delivered' for q in r['queue']):
+            r['queue'] = [q for q in r['queue'] if q['state'] != 'delivered']
+            save()
+            changed()
   except Exception as e:
     run(sid)['error'] = f'{type(e).__name__}: {e}' + ''.join('\n' + l for l in c.stderr)
   finally:
@@ -198,7 +219,9 @@ def done(sid):
       s.update(agents.context_of(s['path']))
     check(sid)
     for m in r['queue']:
-      if m['state'] == 'sending': m.update(state = 'failed', error = r['error'] or 'Not in the transcript')
+      # A steering message may only show up in the turn the CLI starts next
+      if m['state'] == 'sending' and time.time() - (m.get('steer') or 0) > 120:
+        m.update(state = 'failed', error = r['error'] or 'Not in the transcript')
     r['queue'] = [m for m in r['queue'] if m['state'] != 'delivered']
     pump(sid)
     save()
@@ -232,9 +255,30 @@ async def disconnect(sid):
     except Exception: pass
 
 
+async def steer(sid, c, m):
+  try: await c.query(m['prompt'])
+  except Exception as e:
+    with cond:
+      m.update(state = 'failed', error = f'{type(e).__name__}: {e}')
+      save()
+      changed()
+
+
 def pump(sid):
-  'Send the next message if the session is idle; a failed one holds the rest.  Hold cond.'
+  '''Send queued messages: into a running turn at once (steering; the CLI
+  reads them at its next step), else the next one starts a turn.  A failed
+  one holds the rest.  Hold cond.'''
   r = run(sid)
+  c = clients.get(sid)
+  if r['running'] and c:
+    for m in r['queue']:
+      if m['state'] == 'failed': break
+      if m['state'] != 'queued': continue
+      m.update(state = 'sending', steer = time.time())
+      try: sent[m['qid']] = os.path.getsize(agents.sessions[sid]['path'])
+      except (OSError, KeyError): sent[m['qid']] = 0
+      asyncio.run_coroutine_threadsafe(steer(sid, c, m), loop)
+    return changed()
   m = next((m for m in r['queue'] if m['state'] != 'delivered'), None)
   if not m or m['state'] != 'queued' or r['running']: return
   s = agents.sessions[sid]
@@ -421,19 +465,30 @@ def restore(q):
   return 200, {}
 
 
-def slash_commands(cwd):
-  'Slash commands for a directory: from the CLI, which starts without a model call.'
-  if cwd not in commands:
+def info(cwd):
+  # The CLI's server info for a directory (commands, models), without a model call
+  if cwd not in infos:
     async def fetch():
       from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
       c = ClaudeSDKClient(ClaudeAgentOptions(cwd = cwd))
       try:
         await c.connect()
-        return (await c.get_server_info() or {}).get('commands', [])
+        return await c.get_server_info() or {}
       finally: await c.disconnect()
-    commands[cwd] = asyncio.run_coroutine_threadsafe(fetch(), loop).result(30)
+    infos[cwd] = asyncio.run_coroutine_threadsafe(fetch(), loop).result(30)
+  return infos[cwd]
+
+
+def slash_commands(cwd):
   return [dict(name = c['name'], description = c.get('description', ''),
-    hint = c.get('argumentHint', '')) for c in commands[cwd]]
+    hint = c.get('argumentHint', '')) for c in info(cwd).get('commands', [])]
+
+
+def models(cwd):
+  'The models the CLI offers: alias or id, version, name, description, effort levels.'
+  return [dict(value = m['value'], model = m.get('resolvedModel', ''), name = m.get('displayName', ''),
+    description = m.get('description', ''), efforts = m.get('supportedEffortLevels', []))
+    for m in info(cwd).get('models', [])]
 
 
 def dirs():

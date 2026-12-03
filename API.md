@@ -1,8 +1,38 @@
 # jmpdesk HTTP API
 
-`jmpdesk serve [workspace.json] [--remote] [--port N]` serves one workspace
-on 127.0.0.1 (default port: the workspace's `port`, else 8253). JSON bodies
-and responses. `Cache-Control: no-store` everywhere.
+`jmpdesk serve [workspace.json] [--remote] [--port N] [--host H]
+[--public-name N] [--cert F --key F] [--http [--insecure]]` serves one
+workspace over HTTPS on 127.0.0.1 (default port: the workspace's `port`, else
+8253). JSON bodies and responses. `Cache-Control: no-store` everywhere.
+
+## Auth
+
+Every request needs one of:
+
+- `Authorization: Bearer <token>`: scripts and hooks.
+- The session cookie `jmpdesk-<port>`: browsers. `GET <any path>?token=<token>`
+  sets it (`HttpOnly; Secure; SameSite=Strict; Path=/`, 400 days) and answers
+  302 to the same URL without `token`.
+
+Else 401 with a short HTML page. A wrong `?token=` is a 401 even with a valid
+cookie. The cookie is an HMAC of the token with a server secret: a new token
+(`jmpdesk token --new`) ends every session, also on a running server, and
+ends open SSE streams. A POST with the cookie also needs `Origin` (else
+`Referer`) to be the server's own origin (`https://<Host>`), else 403.
+Bearer requests need no `Origin`.
+
+Files in `$JMPDESK_CONFIG`, else `~/.config/jmpdesk/` (0700, files 0600):
+`token`, `secret`, and the self-signed `cert.pem`, `key.pem` (made once with
+`openssl`: EC P-256, 10 years, SAN: the public name, `localhost`,
+`127.0.0.1`, the `--host` IP). `--cert`/`--key` use other files instead. TLS
+1.2 or later. `--http`: plain HTTP, only on a loopback `--host` unless
+`--insecure`; the cookie then has no `Secure`.
+
+- `jmpdesk serve` prints `jmpdesk at https://<name>:<port>/?token=<token>
+  certificate SHA-256 <fingerprint>`. `<name>`: `--public-name`, else
+  `localhost` for a loopback `--host`, else the host name.
+- `jmpdesk url [same options]` prints that line without starting.
+- `jmpdesk token [--new]` prints the token; `--new` replaces it.
 
 ## Workspace
 
@@ -60,9 +90,12 @@ The injected script stores its EventSource in `window.DOCS_EVENTS`.
 
 ## Agents
 
-Claude Code hooks POST to `/_hook` (all events), the statusLine command
-(`bin/statusline`) POSTs to `/_statusline`, `bin/status "<name>" "<line>"`
-POSTs `name`, `line` (form encoded) to `/_status`. Each answers an empty 200.
+Claude Code hooks (`bin/hook`) POST to `/_hook` (all events), the
+statusLine command (`bin/statusline`) POSTs to `/_statusline`,
+`bin/status "<name>" "<line>"` POSTs `name`, `line` (form encoded) to
+`/_status`. Each answers an empty 200. All three send the token as a bearer
+token to `$JMPDESK_URL`, else `https://localhost:$JMPDESK_PORT` (8253), and
+trust the self-signed `cert.pem` if there is one.
 
 ### GET /_agents
 
@@ -126,9 +159,7 @@ it stays until jmpdesk exits or the session is archived. Each new prompt goes
 to it. Background agents and timers live in that process, so their
 completions and timer fires start turns by themselves; those stream like any
 other turn. At most one turn per session runs at a time. Without
-`--remote` every `/_remote/*` path is 404. `/_remote/*` answers 403 unless
-`Host` is `localhost:<port>` or `127.0.0.1:<port>` and `Origin`, if sent, is
-`http://<Host>`.
+`--remote` every `/_remote/*` path is 404. Auth as above.
 
 ### State in /_agents (all modes)
 
@@ -206,7 +237,9 @@ Errors: `{"error": "..."}` with 400/404/409/500.
 
 - `/_remote/send` `{id, prompt, model?, effort?, mode?, force?}` →
   `{id, qid}`. Queues the prompt for session `id`, resumed in its cwd, also
-  while a turn runs. `model`: alias or id; `effort`: low, medium, high,
+  while a turn runs: then it goes into that turn at once, for steering (the
+  CLI reads it at its next step and records it as a `queued_command`
+  attachment), and the options are not applied. `model`: alias or id; `effort`: low, medium, high,
   xhigh, max (a new effort restarts the session's client, which ends its
   background agents and timers); `mode`: default, acceptEdits, plan, auto,
   dontAsk, bypassPermissions (default bypassPermissions). The options apply
@@ -238,3 +271,6 @@ Errors: `{"error": "..."}` with 400/404/409/500.
 - `/_remote/commands?cwd=<dir>` → `[{name, description, hint}]`: the slash
   commands the CLI offers there, without a model call; cached per directory.
   Insert as `/<name> `.
+- `/_remote/models?cwd=<dir>` → `[{value, model, name, description, efforts}]`:
+  the models the CLI offers (value: alias or id to send as `model`; model: the
+  version it resolves to; efforts: supported effort levels). Same cache.

@@ -30,7 +30,7 @@ projects = progress = None
 mounts = []             # [(url prefix, folder)], longest prefix first
 changed_urls = '[]'     # last unnamed SSE event
 workspace_json = '{}'   # last /_workspace body
-titles = {}             # html path -> (mtime, title)
+titles = {}             # doc path -> (mtime, title)
 
 
 def load():
@@ -66,12 +66,18 @@ def walk(root):
     for f in files: yield os.path.join(d, f)
 
 
+DOCS = ('.html', '.md')
+
+
 def title(p):
+  # An HTML doc's <title>, a markdown doc's first heading, else its name
   t = os.path.getmtime(p)
   if titles.get(p, (None,))[0] != t:
-    with open(p, 'rb') as f: m = re.search(rb'<title>(.*?)</title>', f.read(16384), re.S | re.I)
+    with open(p, 'rb') as f: head = f.read(16384)
+    m = re.search(rb'^#\s+(.+)$', head, re.M) if p.endswith('.md') else \
+      re.search(rb'<title>(.*?)</title>', head, re.S | re.I)
     titles[p] = t, html.unescape(m[1].decode(errors = 'replace').strip()) if m else \
-      os.path.basename(p)[:-5]
+      os.path.splitext(os.path.basename(p))[0]
   return titles[p][1]
 
 
@@ -81,7 +87,7 @@ def workspace():
     url, root = '/' + p.strip('/') + '/', os.path.realpath(os.path.join(projects, p))
     docs = []
     for f in walk(root):
-      if not f.endswith('.html'): continue
+      if not f.endswith(DOCS): continue
       try: docs.append(dict(url = url + os.path.relpath(f, root), title = title(f)))
       except OSError: pass
     out.append(dict(project = p.split('/')[0], path = p.strip('/'), url = url,
@@ -114,7 +120,7 @@ def watch():
       load()
       now = snapshot()
     urls = sorted({u for p in paths for u in urls_of(p)})
-    w = json.dumps(workspace()) if path in paths or any(p.endswith('.html') for p in paths) \
+    w = json.dumps(workspace()) if path in paths or any(p.endswith(DOCS) for p in paths) \
       else workspace_json
     last = now
     with cond:

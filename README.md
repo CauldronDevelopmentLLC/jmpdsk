@@ -33,9 +33,10 @@ first doc folder.
 bin/jmpdesk serve [workspace.json] [--remote] [--port N]
 ```
 
-Then open http://localhost:8253/. The default workspace is
+It prints the URL to open, with the access token, and the certificate's
+fingerprint (see Security). The default workspace is
 `~/projects/jmpdesk.json`. The port is `--port`, else the workspace's `port`,
-else 8253.
+else 8253. `bin/jmpdesk --help` lists all options.
 
 ## Workspace file
 
@@ -55,20 +56,21 @@ else 8253.
 
 ## Claude Code settings
 
-Add to `~/.claude/settings.json`. Change 8253 if you use another port, and
-set `JMPDESK_PORT` for `bin/status` and `bin/statusline`.
+Add to `~/.claude/settings.json`. If jmpdesk runs on another port, set
+`JMPDESK_PORT` (or `JMPDESK_URL`, e.g. `http://localhost:8253` with `--http`)
+for `bin/hook`, `bin/status` and `bin/statusline`.
 
 ```json
 {
   "hooks": {
-    "SessionStart":       [{"hooks": [{"type": "http", "url": "http://localhost:8253/_hook", "timeout": 1}]}],
-    "SessionEnd":         [{"hooks": [{"type": "http", "url": "http://localhost:8253/_hook", "timeout": 1}]}],
-    "SubagentStart":      [{"hooks": [{"type": "http", "url": "http://localhost:8253/_hook", "timeout": 1}]}],
-    "SubagentStop":       [{"hooks": [{"type": "http", "url": "http://localhost:8253/_hook", "timeout": 1}]}],
-    "PreToolUse":         [{"hooks": [{"type": "http", "url": "http://localhost:8253/_hook", "timeout": 1}]}],
-    "PostToolUse":        [{"hooks": [{"type": "http", "url": "http://localhost:8253/_hook", "timeout": 1}]}],
-    "PostToolUseFailure": [{"hooks": [{"type": "http", "url": "http://localhost:8253/_hook", "timeout": 1}]}],
-    "Stop":               [{"hooks": [{"type": "http", "url": "http://localhost:8253/_hook", "timeout": 1}]}]
+    "SessionStart":       [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
+    "SessionEnd":         [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
+    "SubagentStart":      [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
+    "SubagentStop":       [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
+    "PreToolUse":         [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
+    "PostToolUse":        [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
+    "PostToolUseFailure": [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
+    "Stop":               [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}]
   },
   "statusLine": {"type": "command", "command": "~/projects/jmpdesk/bin/statusline"}
 }
@@ -76,7 +78,9 @@ set `JMPDESK_PORT` for `bin/status` and `bin/statusline`.
 
 The hooks report sessions, agents and tool calls. The status line command
 reports the context size and plan usage and prints a short line in the CLI.
-Both fail silently when jmpdesk is not running.
+All send the token from `~/.config/jmpdesk/token` and fail silently when
+jmpdesk is not running. A hook gives up after 1 second and never blocks a
+tool call.
 
 ## Using the app
 
@@ -100,10 +104,38 @@ Both fail silently when jmpdesk is not running.
   - A session active elsewhere in the last 3 minutes (e.g. in VS Code) asks
     before you send.
 
-## Safety
+## Security
 
-- The server listens on 127.0.0.1 only. `/_remote/*` also rejects other
-  `Host` and `Origin` headers.
+jmpdesk shows your transcripts and, with `--remote`, runs Claude with full
+tool access. Only holders of its token get in.
+
+- **The URL**: `jmpdesk serve` prints
+  `jmpdesk at https://<host>:<port>/?token=<token> certificate SHA-256 <fp>`.
+  Open it once per browser; it signs the browser in with a cookie and drops
+  the token from the address bar. `jmpdesk url` prints it again. Keep it
+  secret.
+- **The fingerprint**: the default certificate is self-signed, so the
+  browser warns. Before you accept it, compare its SHA-256 fingerprint (the
+  lock icon, certificate details) with the printed one. Equal: it is your
+  server.
+- **New token**: `jmpdesk token --new` replaces it and signs out every
+  browser and script at once. Then open the new `jmpdesk url`. Hooks and
+  scripts read the token file each time.
+- **Your own certificate**: `--cert cert.pem --key key.pem`, e.g. from
+  `mkcert <host>` (trusted on machines with the mkcert CA) or
+  `tailscale cert <machine>.<tailnet>.ts.net` with
+  `--public-name <machine>.<tailnet>.ts.net`. Then delete the self-signed
+  `~/.config/jmpdesk/cert.pem` and `key.pem`, so the scripts trust the
+  system CAs.
+- **Container**: `jmpdesk serve --host 0.0.0.0 --public-name <name>` listens
+  on all addresses for the exposed port. The public name goes into the URL
+  and, when it is first made, the self-signed certificate. To remake it for a
+  new name, delete `cert.pem` and `key.pem`.
+- **Plain HTTP**: `--http` only on a loopback `--host` (`--insecure` allows
+  it anywhere; the token then crosses the network in the clear).
+- Browsers can only POST from jmpdesk's own pages (the `Origin` check).
+- The files live in `~/.config/jmpdesk/` (`$JMPDESK_CONFIG`), readable by
+  you only.
 - Remote mode runs Claude with the permission mode you pick. The default is
   `bypassPermissions`: Claude runs tools without asking.
 - Usage polling reads the Claude login token from
@@ -214,8 +246,9 @@ After each edit, load the page and look for console errors (no output = OK):
 
 ```sh
 chromium --headless=new --no-sandbox --disable-gpu --enable-logging=stderr \
-  --virtual-time-budget=5000 --dump-dom \
-  'http://localhost:8253/camotics-online/docs/plan.html?noreload' 2>&1 >/dev/null | grep CONSOLE
+  --ignore-certificate-errors --virtual-time-budget=5000 --dump-dom \
+  "https://localhost:8253/camotics-online/docs/plan.html?noreload&token=$(cat ~/.config/jmpdesk/token)" \
+  2>&1 >/dev/null | grep CONSOLE
 ```
 
 ## Status lines
