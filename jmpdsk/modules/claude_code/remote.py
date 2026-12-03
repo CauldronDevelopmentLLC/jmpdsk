@@ -8,14 +8,17 @@ runs holds what the page sees of each session this server drove: running,
 what the turn does now, the text streamed so far, open questions or tool
 approvals, the last error and the message queue.  Messages go out one at a
 time, when the session is idle, and are delivered once the transcript has
-them.  The queue survives restarts in QUEUE.'''
+them.  The queue survives restarts in QUEUE.  Each session runs on one
+account (key.py), kept in ACCOUNTS.'''
 import asyncio, collections, glob, json, os, threading, time, uuid
-from . import agents, key
+from . import agents, key, limits
+from ... import approvals, guide
 from ...core import bump, cond, read_json, trim
 
 enabled = False
 loop = None
-runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: (cwd, key?) -> CLI server info
+runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: (cwd, account) -> CLI server info
+accounts = {}  # session id -> account
 sent = {}  # qid -> transcript size when the message went out
 RECENT = 180  # a session active this recently may be open elsewhere
 QUEUE = os.path.expanduser('~/.cache/jmpdsk/queue.json')
@@ -42,27 +45,37 @@ def find_transcript(sid):
 
 def run(sid):
   'The page state of a session.'
-  return runs.setdefault(sid, dict(running = False, partial = '', asks = {}, error = None,
+  return runs.setdefault(sid, dict(running = False, partial = '', error = None,
     stopping = False, activity = None, queue = []))
+
+
+def write(path, v):
+  os.makedirs(os.path.dirname(path), exist_ok = True)
+  with open(path + '.tmp', 'w') as f: json.dump(v, f)
+  os.replace(path + '.tmp', path)
 
 
 def save():
   'Write the queues.  Hold cond.'
-  os.makedirs(os.path.dirname(QUEUE), exist_ok = True)
-  with open(QUEUE + '.tmp', 'w') as f:
-    json.dump({sid: r['queue'] for sid, r in runs.items() if r['queue']}, f)
-  os.replace(QUEUE + '.tmp', QUEUE)
+  write(QUEUE, {sid: r['queue'] for sid, r in runs.items() if r['queue']})
 
 
 MINE = os.path.join(os.path.dirname(QUEUE), 'mine.json')
+ACCOUNTS = os.path.join(os.path.dirname(QUEUE), 'accounts.json')
 
 def own(sid):
   'Sessions this server drove, kept across restarts: no "open elsewhere" warning for them.'
   if sid in mine: return
   mine.add(sid)
-  os.makedirs(os.path.dirname(MINE), exist_ok = True)
-  with open(MINE + '.tmp', 'w') as f: json.dump(sorted(mine), f)
-  os.replace(MINE + '.tmp', MINE)
+  write(MINE, sorted(mine))
+
+
+def account_of(sid, account = None):
+  'The account of a session: account if given, else its own, else the default, kept from now on.'
+  if account or sid not in accounts:
+    accounts[sid] = account or key.default()
+    write(ACCOUNTS, accounts)
+  return accounts[sid]
 
 
 def said(prompt, rec):
@@ -108,18 +121,19 @@ def check(sid):
 
 async def can_use_tool(sid, tool, inp, ctx):
   'AskUserQuestion and tool approvals wait, without a timeout, for the page.'
-  aid = ctx.tool_use_id or str(uuid.uuid4())
+  from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
   fut = asyncio.get_running_loop().create_future()
-  waits[aid] = fut, sid, tool, inp
-  with cond:
-    runs[sid]['asks'][aid] = dict(tool = tool, input = trim(inp, 20000), title = ctx.title or '')
-    changed()
+  def resolve(allow, x):  # the answer, from any thread; None: cancelled
+    r = None if allow is None else PermissionResultAllow(updated_input = x or inp) if allow else \
+      PermissionResultDeny(message = x)
+    loop.call_soon_threadsafe(lambda: fut.done() or (fut.set_result(r) if r else fut.cancel()))
+  with cond: aid = approvals.add(sid, agents.agent_of(sid, ctx.agent_id), tool, inp, ctx.title or '',
+    ctx.tool_use_id, resolve)
+  waits[aid] = fut, sid
   try: return await fut
   finally:
     waits.pop(aid, None)
-    with cond:
-      runs[sid]['asks'].pop(aid, None)
-      changed()
+    with cond: approvals.cancel(lambda a, _: a['id'] == aid)
 
 
 def doing(r, kind, **tool):
@@ -168,16 +182,18 @@ def on_message(sid, r, m):
       if m.api_error_status: r['error'] += f' (HTTP {m.api_error_status})'
 
 
-async def connect(sid, opts, env):
+async def connect(sid, opts, account, env):
   'One long-lived client per session: background agents and timers live in it.'
   from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
   stderr = collections.deque(maxlen = 40)
+  # Sessions jmpdsk starts get the agent guide (AGENTS.md) after Claude Code's own prompt
+  prompt = dict(type = 'preset', preset = 'claude_code', append = guide.text())
   c = ClaudeSDKClient(ClaudeAgentOptions(**opts, env = env, include_partial_messages = True,
-    stderr = stderr.append, can_use_tool = lambda *a: can_use_tool(sid, *a)))
+    system_prompt = prompt, stderr = stderr.append, can_use_tool = lambda *a: can_use_tool(sid, *a)))
   await c.connect()
   c.stderr, c.opts, c.env = stderr, opts, env
   info = await c.get_server_info()
-  if info: infos[opts['cwd'], bool(env)] = info
+  if info: infos[opts['cwd'], account] = info
   clients[sid] = c
   tasks[sid] = asyncio.ensure_future(read(sid, c))
   return c
@@ -196,7 +212,9 @@ async def read(sid, c):
           if sid in agents.sessions: agents.sessions[sid]['state'] = 'working'
           changed(True)
       on_message(sid, r, m)
-      if isinstance(m, ResultMessage): done(sid)
+      if isinstance(m, ResultMessage):
+        for model, u in (m.model_usage or {}).items(): limits.learn(model, u.get('contextWindow'))
+        done(sid)
       elif any(q['state'] == 'sending' for q in r['queue']):
         with cond:
           check(sid)
@@ -217,7 +235,7 @@ async def read(sid, c):
 def done(sid):
   '''A turn ended; the client stays connected.  A message sent that the
   transcript lacks failed.  The next one goes out.'''
-  for aid, (fut, s, _, _) in list(waits.items()):
+  for fut, s in list(waits.values()):
     if s == sid and not fut.done(): loop.call_soon(fut.cancel)
   with cond:
     r = run(sid)
@@ -242,11 +260,12 @@ def done(sid):
 async def turn(sid, m, opts):
   r = runs[sid]
   try:
-    c, env = clients.get(sid), key.env()
+    with cond: account = account_of(sid)
+    c, env = clients.get(sid), key.env(account)
     if c and (c.opts.get('effort') != opts.get('effort') or c.env != env):
-      await disconnect(sid)  # effort and the API key have no setter: a new client takes them
+      await disconnect(sid)  # effort and the account's key have no setter: a new client takes them
       c = None
-    if not c: c = await connect(sid, opts, env)
+    if not c: c = await connect(sid, opts, account, env)
     else:
       if opts.get('model') and opts['model'] != c.opts.get('model'): await c.set_model(opts['model'])
       if opts.get('permission_mode') != c.opts.get('permission_mode'):
@@ -294,7 +313,7 @@ def pump(sid):
   if not m or m['state'] != 'queued' or r['running']: return
   s = agents.sessions[sid]
   s['path'] = find_transcript(sid) or s['path']
-  r.update(running = True, started = time.time(), partial = '', asks = {}, error = None,
+  r.update(running = True, started = time.time(), partial = '', error = None,
     stopping = False, activity = dict(kind = 'thinking', since = time.time()))
   m['state'] = 'sending'
   try: sent[m['qid']] = os.path.getsize(s['path'])
@@ -322,6 +341,7 @@ def enqueue(sid, prompt, opts):
 def load():
   'Queue again what was not delivered before a restart.  After agents.seed().'
   mine.update(read_json(MINE) or [])
+  accounts.update(read_json(ACCOUNTS))
   with cond:
     for sid, q in read_json(QUEUE).items():
       if sid not in agents.sessions:  # new, or older than a day
@@ -364,8 +384,10 @@ def path_for(cwd, sid):
 def new(q):
   cwd = os.path.realpath(os.path.expanduser(q['cwd']))
   if not os.path.isdir(cwd): return 400, dict(error = 'No such directory')
+  if q.get('account') not in (None, *key.ACCOUNTS): return 400, dict(error = 'No such account')
   sid = str(uuid.uuid4())
   with cond:
+    account_of(sid, q.get('account'))
     s = agents.session(sid, path_for(cwd, sid), time.time())
     s.update(cwd = cwd, repo = agents.repo_of(cwd), keep = True)
     return enqueue(sid, q['prompt'], turn_options(q, cwd))
@@ -400,19 +422,10 @@ def retry(q):
 
 
 def answer(q):
-  from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
-  fut, sid, tool, inp = waits.get(q['ask']) or (None,) * 4
-  if not fut or sid != q['id']: return 404, dict(error = 'No such question')
-  if q.get('deny'):
-    msg = 'The user declined to answer.' if tool == 'AskUserQuestion' else 'The user denied this.'
-    res = PermissionResultDeny(message = msg)
-  elif tool == 'AskUserQuestion':
-    notes = {k: dict(notes = v) for k, v in (q.get('notes') or {}).items() if v}
-    res = PermissionResultAllow(updated_input = dict(inp, answers = q['answers'],
-      **(dict(annotations = notes) if notes else {})))
-  else: res = PermissionResultAllow(updated_input = inp)
-  loop.call_soon_threadsafe(lambda: fut.done() or fut.set_result(res))
-  return 200, {}
+  'The old answer action: one of the session\'s asks, answered as /_approvals/answer does.'
+  with cond: a = approvals.pending.get(q['ask'])
+  if not a or a['session'] != q['id']: return 404, dict(error = 'No such question')
+  return approvals.answer(dict(q, id = q['ask']))
 
 
 async def interrupt(sid):
@@ -420,7 +433,7 @@ async def interrupt(sid):
   from claude_agent_sdk import PermissionResultDeny
   c = clients.get(sid)
   if not c: return
-  for fut, s, _, _ in list(waits.values()):
+  for fut, s in list(waits.values()):
     if s == sid and not fut.done():
       fut.set_result(PermissionResultDeny(message = 'Stopped by the user.', interrupt = True))
   try: await asyncio.wait_for(c.interrupt(), 5)
@@ -467,6 +480,21 @@ def archive(q):
   return 200, {}
 
 
+def account(q):
+  '''Move a session to another account.  Its client ends now, with its
+  background agents and timers; the next turn starts one on the new account.'''
+  sid = q['id']
+  if q['account'] not in key.ACCOUNTS: return 400, dict(error = 'No such account')
+  if accounts.get(sid) == q['account']: return 200, {}
+  if runs.get(sid, {}).get('running'): return 409, dict(error = 'A turn is running')
+  if sid in clients: asyncio.run_coroutine_threadsafe(disconnect(sid), loop).result(15)
+  with cond:
+    if sid not in agents.sessions: return 404, dict(error = 'Unknown session')
+    account_of(sid, q['account'])
+    changed(True)
+  return 200, {}
+
+
 def restore(q):
   sid = q['id']
   with cond:
@@ -485,9 +513,10 @@ def restore(q):
 
 def info(cwd):
   '''The CLI's server info for a directory (commands, models), without a model
-  call.  JMPDSK_PROBE keeps bin/hook from listing the probe as a session.'''
-  env = key.env()
-  if (cwd, bool(env)) not in infos:
+  call.  JMPDSK_PROBE keeps `jmpdsk hook` from listing the probe as a session.'''
+  account = key.default()
+  if (cwd, account) not in infos:
+    env = key.env(account)
     async def fetch():
       from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
       c = ClaudeSDKClient(ClaudeAgentOptions(cwd = cwd, env = dict(env, JMPDSK_PROBE = '1')))
@@ -495,8 +524,8 @@ def info(cwd):
         await c.connect()
         return await c.get_server_info() or {}
       finally: await c.disconnect()
-    infos[cwd, bool(env)] = asyncio.run_coroutine_threadsafe(fetch(), loop).result(30)
-  return infos[cwd, bool(env)]
+    infos[cwd, account] = asyncio.run_coroutine_threadsafe(fetch(), loop).result(30)
+  return infos[cwd, account]
 
 
 def slash_commands(cwd):
@@ -512,4 +541,4 @@ def models(cwd):
 
 
 POST = dict(send = send, new = new, cancel = cancel, retry = retry, answer = answer,
-  stop = stop, archive = archive, restore = restore)
+  stop = stop, archive = archive, restore = restore, account = account)

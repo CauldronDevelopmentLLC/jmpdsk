@@ -1,6 +1,6 @@
 <!-- A live transcript: records from the file, then the live part of a remote
-     turn (the message going out, streamed text, the last error, open asks,
-     what it does now) and the messages waiting.  Starts at the newest;
+     turn (the message going out, streamed text, the last error), open asks,
+     what it does now and the messages waiting.  Starts at the newest;
      follows new lines only while scrolled to the end. -->
 <script setup>
 import {computed, nextTick, onMounted, ref, shallowRef, watch} from 'vue'
@@ -64,7 +64,7 @@ watch(() => props.x.path, p => {
   pull()
 })
 watch(state, pull)
-watch(run, () => follow(() => {}))
+watch([run, () => props.x.asks?.length], () => follow(() => {}))
 onMounted(pull)
 </script>
 
@@ -79,7 +79,7 @@ onMounted(pull)
     <QueuedMsg v-for="m in sending" :key="m.qid" :id="x.id" :m="m"/>
     <div v-if="run.partial" class="ag-msg assistant" v-html="partial"></div>
     <div v-if="run.error" class="ag-msg err">{{ run.error }}</div>
-    <AskPanel v-for="(a, aid) in run.asks" :key="aid" :id="x.id" :aid="aid" :a="a"/>
+    <AskPanel v-for="a in x.asks" :key="a.id" :a="a"/>
     <div v-if="doing" class="doing"><i></i>{{ doing }}</div>
     <QueuedMsg v-for="m in waiting" :key="m.qid" :id="x.id" :m="m"/>
   </div>

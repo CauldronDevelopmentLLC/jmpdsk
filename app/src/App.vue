@@ -1,8 +1,8 @@
 <!-- Usage across the top; the tree on the left; 1 to 3 tab groups -->
 <script setup>
-import {ref} from 'vue'
-import {connect} from './lib/store.js'
-import {layout} from './lib/layout.js'
+import {ref, watchEffect} from 'vue'
+import {connect, workspace, pageTitle, notifyWaiting} from './lib/store.js'
+import {layout, openItem} from './lib/layout.js'
 import {openDialog} from './lib/dialog.js'
 import UsageHeader from './components/UsageHeader.vue'
 import SidePanel from './components/SidePanel.vue'
@@ -12,6 +12,8 @@ import AppDialog from './components/AppDialog.vue'
 import ImageDialog from './components/ImageDialog.vue'
 
 connect()
+notifyWaiting(openItem)
+watchEffect(() => document.title = pageTitle(workspace.value.title || 'jmpdsk'))
 const groups = ref()
 
 const resizeLeft = dx => layout.left = Math.min(Math.max(layout.left + dx, 180), innerWidth / 2)

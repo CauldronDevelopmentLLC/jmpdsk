@@ -4,9 +4,10 @@ usage.  What a module provides: API.md, "Modules".  The workspace file's
 "modules" names the ones to use, with their settings; without it, every
 module with DEFAULT.  Adding or removing one needs a restart.'''
 import importlib, json, os, pkgutil, sys
-from .. import workspace
+from .. import approvals, workspace
+from ..core import cond
 
-enabled, statuses = [], {}  # statuses: bin/status lines by name
+enabled, statuses = [], {}  # statuses: jmpdsk status lines by name
 remote = False
 
 
@@ -60,6 +61,14 @@ def runs_json():
 def hook(path):
   'The function for a POST path a module takes events on, or None.'
   return next((m.HOOKS[path] for m in enabled if path in m.HOOKS), None)
+
+
+def ask(e):
+  '''POST /_approvals/ask: a hook asking for a tool approval.  {id} when a
+  module lists it for the owner, else {}: the hook answers nothing.'''
+  with cond:
+    a = next((a for m in enabled if hasattr(m, 'ask') for a in [m.ask(e)] if a), None)
+    return 200, dict(id = approvals.add(**a)) if a else {}
 
 
 def action(kind, name, q):

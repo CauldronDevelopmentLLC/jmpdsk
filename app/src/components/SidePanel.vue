@@ -1,6 +1,6 @@
 <!-- The left panel: an icon rail switches between Agents (sessions with their
-     agents and timers, archived sessions; by module when there are several)
-     and Docs (by project) -->
+     agents, timers and artifacts, archived sessions; by module when there are
+     several; artifacts of no listed session) and Docs (by project) -->
 <script setup>
 import {computed} from 'vue'
 import {state, nodes, workspace, modules, post} from '../lib/store.js'
@@ -16,12 +16,16 @@ const sel = computed(() => selTab(layout.groups[layout.active] || {tabs: []})?.i
 // Running first, then newest start
 const byRun = (a, b) => (b.run - a.run) || (b.started - a.started)
 
+const arts = computed(() => [...nodes.value.values()].filter(x => x.kind === 'artifact'))
+const otherArts = computed(() => arts.value.filter(a => !state.value.sessions.some(s => s.id === a.sid)))
+const artsOpen = computed(() => layout.open.artifacts !== false)
+
 const sessions = computed(() => state.value.sessions.map(s => {
   const x = nodes.value.get(s.id)
   const agents = s.agents.map(a => nodes.value.get(a.id))
     .filter(a => !layout.hideDone || a.run || a.id === sel.value).sort(byRun)
   const t = nodes.value.get('timers:' + s.id)
-  return {x, kids: t ? [t, ...agents] : agents}
+  return {x, kids: [...(t ? [t] : []), ...arts.value.filter(a => a.sid === s.id), ...agents]}
 }).sort((a, b) => byRun(a.x, b.x)))
 
 const archived = computed(() => (state.value.archived || []).map(a => nodes.value.get(a.id))
@@ -39,6 +43,10 @@ const projectOpen = p => layout.open['p:' + p.path] !== false
 const toggleProject = p => layout.open['p:' + p.path] = !projectOpen(p)
 
 async function act(a, x) {
+  if (a === 'remove') {
+    const r = await fetch('/_artifacts/' + encodeURIComponent(x.id.slice(9)), {method: 'DELETE'})
+    return r.ok || fail(`${r.status} ${r.statusText}`)
+  }
   if (!await confirm(a === 'archive' ? `Archive "${x.desc}"? It moves to ~/.claude/archive.` :
     `Restore "${x.desc}" to ~/.claude/projects?`, a === 'archive' ? 'Archive' : 'Restore')) return
   const r = await post(a, {id: x.id})
@@ -75,7 +83,7 @@ async function newSession() {
         <template v-if="g.open">
           <template v-for="s in g.sessions" :key="s.x.id">
             <AgentRow :x="s.x" :sel="s.x.id === sel" @open="openItem" @act="act"/>
-            <AgentRow v-for="k in s.kids" :key="k.id" :x="k" :sel="k.id === sel" @open="openItem"/>
+            <AgentRow v-for="k in s.kids" :key="k.id" :x="k" :sel="k.id === sel" @open="openItem" @act="act"/>
           </template>
           <p v-if="!g.sessions.length" class="ag-mut none">No sessions.</p>
           <template v-if="g.archived.length">
@@ -85,6 +93,12 @@ async function newSession() {
               <AgentRow v-for="x in g.archived" :key="x.id" :x="x" :sel="x.id === sel" @open="openItem" @act="act"/>
             </template>
           </template>
+        </template>
+      </template>
+      <template v-if="otherArts.length">
+        <TreeHead :label="`Artifacts ${otherArts.length}`" :open="artsOpen" @toggle="layout.open.artifacts = !artsOpen"/>
+        <template v-if="artsOpen">
+          <AgentRow v-for="x in otherArts" :key="x.id" :x="x" :sel="x.id === sel" @open="openItem" @act="act"/>
         </template>
       </template>
     </template>

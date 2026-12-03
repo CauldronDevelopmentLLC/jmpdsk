@@ -1,21 +1,23 @@
 '''Claude Code: sessions and agents from ~/.claude/projects, hooks,
 transcripts, timers and plan usage; with --remote, sessions driven by the
-Claude Agent SDK.  Settings: "modules": {"claude": {"api_key_env" |
-"api_key_file" | "api_key": ...}} in the workspace file (key.py).'''
+Claude Agent SDK, each on an account (key.py), and the Claude login
+(login.py).  Settings: "modules": {"claude": {"api_key_env" | "api_key_file"
+| "api_key" | "openrouter_key_env" | ...: ...}} in the workspace file.'''
 import threading
-from . import agents, key, limits, remote
-from ... import workspace
+from . import agents, key, limits, login, remote
+from ... import approvals, workspace
 
 ID, NAME, DEFAULT = 'claude', 'Claude Code', True
 MODES = ['bypassPermissions', 'acceptEdits', 'default', 'plan', 'dontAsk']
 HOOKS = {'/_hook': agents.on_hook, '/_statusline': limits.on_statusline}
-POST = remote.POST
+POST = dict(remote.POST, login = login.login, logout = login.logout)
 GET = dict(commands = lambda q: remote.slash_commands(q['cwd']),
   models = lambda q: remote.models(q.get('cwd') or workspace.projects))
-listing, read_log = agents.listing, agents.read_log
+listing, read_log, ask = agents.listing, agents.read_log, agents.on_ask
 
 
 def setup(remote_on):
+  key.setup()
   if remote_on: remote.enable()
   limits.load_cache()
   agents.seed()
@@ -26,7 +28,12 @@ def setup(remote_on):
 def owns(sid): return sid in agents.sessions or any(a['id'] == sid for a in agents.archived())
 
 
-def runs(): return remote.runs
+def runs():
+  'Each run with its open asks, from the approvals store.'
+  return {sid: dict(r, asks = {a['id']: a for a in approvals.pending.values() if a['session'] == sid})
+    for sid, r in remote.runs.items()}
 
 
-def usage(): return dict(limits.state(), plan = not key.configured())
+def usage():
+  return dict(limits.state(), plan = login.subscribed(), login = login.info(),
+    accounts = key.available(), account = key.default())

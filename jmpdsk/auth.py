@@ -29,14 +29,8 @@ def read(name, make):
   except FileNotFoundError: return write(name, make())
 
 
-def token(): return read('token', lambda: header(secrets.token_urlsafe(32)))
-def new_token(): return write('token', header(secrets.token_urlsafe(32)))
-
-
-def header(t):
-  'bin/hook sends this file (curl -H @file), so the token never shows in ps.'
-  write('auth-header', 'Authorization: Bearer ' + t)
-  return t
+def token(): return read('token', lambda: secrets.token_urlsafe(32))
+def new_token(): return write('token', secrets.token_urlsafe(32))
 
 
 def session():

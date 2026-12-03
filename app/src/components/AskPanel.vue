@@ -1,17 +1,19 @@
-<!-- An open question or tool approval of a remote turn, inline in the log -->
+<!-- An open question or tool approval of a session or agent, inline in its log;
+     a prompt only its terminal can answer (no tool) just shows -->
 <script setup>
 import {computed, reactive, ref} from 'vue'
-import {post} from '../lib/store.js'
-import {fields, inline, summary} from '../lib/format.js'
+import {answer} from '../lib/store.js'
+import {inline, summary, toolInput} from '../lib/format.js'
 import Icon from './Icon.vue'
 
-const props = defineProps({id: String, aid: String, a: Object})
+const props = defineProps({a: Object})
 const qs = computed(() => props.a.tool === 'AskUserQuestion' && props.a.input?.questions)
 // Per question: picked labels, the other answer and notes
 const ans = reactive((qs.value || []).map(() => ({picks: [], other: '', notes: ''})))
-const fold = ref(false), busy = ref(false), msg = ref('')
+const fold = ref(false), busy = ref(false), msg = ref(''), reason = ref('')
 const title = computed(() => qs.value ? qs.value.map(q => q.header || q.question).join(' · ') :
   props.a.title || summary(props.a.tool, props.a.input))
+const view = computed(() => toolInput(props.a.tool, props.a.input))
 
 function pick(n, label) {
   const s = ans[n], i = s.picks.indexOf(label)
@@ -26,7 +28,7 @@ function other(n) {
 
 async function reply(body) {
   busy.value = true
-  const r = await post('answer', {id: props.id, ask: props.aid, ...body})
+  const r = await answer({id: props.a.id, ...body})
   if (r.error) {msg.value = r.error; busy.value = false}
 }
 
@@ -45,9 +47,9 @@ function submit() {
 <template>
   <div class="askp" :class="{fold}">
     <div class="head" @click="fold = !fold">
-      <span class="chev"><Icon n="chev"/></span><b>{{ qs ? 'Question' : a.tool + '?' }}</b>
+      <span class="chev"><Icon n="chev"/></span><b>{{ qs ? 'Question' : a.tool ? a.tool + '?' : 'Waiting' }}</b>
       <span class="ag-mut">{{ title }}</span>
-      <button class="ag-icon" :title="qs ? 'Decline' : 'Deny'" :disabled="busy"
+      <button v-if="a.tool" class="ag-icon" :title="qs ? 'Decline' : 'Deny'" :disabled="busy"
         @click.stop="reply({deny: true})"><Icon n="x"/></button>
     </div>
     <div v-if="!fold" class="body">
@@ -68,11 +70,16 @@ function submit() {
           <textarea v-model="ans[n].notes" class="notes" rows="1" placeholder="Notes (optional)"></textarea>
         </section>
       </div>
-      <pre v-else>{{ fields(a.input) }}</pre>
-      <div class="ag-btns"><span class="ag-mut">{{ msg }}</span>
+      <p v-else-if="!a.tool" class="ag-mut">Only its terminal can answer this.</p>
+      <template v-else>
+        <pre v-if="view.sh" class="ag-sh" v-html="view.sh"></pre>
+        <pre v-if="view.body">{{ view.body }}</pre>
+      </template>
+      <div v-if="a.tool" class="ag-btns"><span class="ag-mut">{{ msg }}</span>
         <button v-if="qs" class="ag-btn pri" :disabled="busy" @click="submit">Submit</button>
         <template v-else>
-          <button class="ag-btn" :disabled="busy" @click="reply({deny: true})">Deny</button>
+          <input v-model="reason" class="reason" placeholder="Reason to deny (optional)">
+          <button class="ag-btn" :disabled="busy" @click="reply({deny: true, message: reason.trim()})">Deny</button>
           <button class="ag-btn pri" :disabled="busy" @click="reply({})">Allow</button>
         </template>
       </div>
@@ -92,4 +99,5 @@ function submit() {
 .ag-opt:not(.pick):hover { border-color: color-mix(in srgb, var(--w-saas) 50%, var(--w-rule)); }
 .other input { flex: 1; border: 0; padding: 0; outline: 0; background: none; font-size: .9rem; }
 .notes { width: 100%; box-sizing: border-box; resize: vertical; }
+.reason { flex: 0 1 16rem; }
 </style>

@@ -1,7 +1,8 @@
 // Model, effort and permission mode per agent module for messages from this
-// browser, and each module's model list (name, version, description, supported efforts)
+// browser, each module's model list (name, version, description, supported
+// efforts) and the names of accounts
 import {reactive, watch} from 'vue'
-import {moduleOf} from './store.js'
+import {can, moduleOf} from './store.js'
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -26,3 +27,9 @@ export const modelOf = (module, v) => models[module]?.find(m => m.value === v ||
 
 // "Opus 5.5" from the CLI's description ("Opus 5.5 · Best for …"), else the id
 export const modelLabel = (module, v) => modelOf(module, v)?.description.split(' · ')[0] || v
+
+// The account a session runs on (a module's "accounts"), by name
+export const ACCOUNTS = {subscription: 'Subscription', api: 'API key', openrouter: 'OpenRouter'}
+export const accountLabel = a => ACCOUNTS[a] || a
+// A session's account, else the one its next turn takes; '' when its module has none
+export const accountOf = x => can(x.module, 'account') && (x.account || moduleOf(x.module).account) || ''

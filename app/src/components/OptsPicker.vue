@@ -1,10 +1,13 @@
-<!-- Model, effort and permission mode of a module (prefs.js); "Other…" takes any model id -->
+<!-- Model, effort and permission mode of a module (prefs.js); "Other…" takes any model id.
+     With v-model:account, also the session's account. -->
 <script setup>
 import {computed, ref, watch} from 'vue'
 import {moduleOf} from '../lib/store.js'
-import {prefsOf, models, loadModels, modelOf, EFFORTS} from '../lib/prefs.js'
+import {prefsOf, models, loadModels, modelOf, EFFORTS, accountLabel} from '../lib/prefs.js'
 
 const props = defineProps({module: String, model: String})  // model: the session's own, if any
+const account = defineModel('account')
+const accounts = computed(() => [...new Set([...moduleOf(props.module)?.accounts || [], account.value])])
 const prefs = prefsOf(props.module)
 loadModels(props.module)
 
@@ -30,6 +33,9 @@ watch(pick, v => {
 
 <template>
   <div class="opts">
+    <label v-if="account">Account<select v-model="account" name="account">
+      <option v-for="a in accounts" :key="a" :value="a">{{ accountLabel(a) }}</option>
+    </select></label>
     <label>Model<select v-model="pick" name="model">
       <option v-for="o in options" :key="o.value" :value="o.value" :title="o.tip">{{ o.label }}</option>
       <option value="…">Other…</option>

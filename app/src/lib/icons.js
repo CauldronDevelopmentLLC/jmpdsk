@@ -6,5 +6,6 @@ export default {
   info: L('info'), add: L('plus'), archive: L('archive'), restore: L('archive-restore'),
   cmd: L('square-slash'), x: L('x'), chev: L('chevron-down'), lock: L('lock'), unlock: L('lock-open'),
   timer: L('timer'), doc: L('file-code'), md: L('file-text'), docs: L('files'), agent: L('bot'),
-  popout: L('external-link'), settings: L('settings'),
+  popout: L('external-link'), settings: L('settings'), artifact: L('box'), proxy: L('globe'),
+  alert: L('circle-alert'), bell: L('bell'),
 }

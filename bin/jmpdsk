@@ -1,15 +1,7 @@
 #!/usr/bin/env python3
-'''jmpdsk serve|url|token ...: see jmpdsk --help'''
+'''jmpdsk from the source tree: see jmpdsk --help'''
 import os, sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-args = sys.argv[1:]
-if '--remote' in args:
-  # The Agent SDK lives in .venv
-  venv = os.path.join(ROOT, '.venv')
-  if os.path.realpath(sys.prefix) != os.path.realpath(venv):
-    py = os.path.join(venv, 'bin/python')
-    os.execv(py, [py, os.path.realpath(__file__)] + args)
-sys.path.insert(0, ROOT)
-from server.__main__ import main
-main(args)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from jmpdsk.__main__ import main
+main()

@@ -33,15 +33,16 @@ Files in `$JMPDSK_CONFIG`, else `~/.config/jmpdsk/` (0700, files 0600):
   `localhost` for a loopback `--host`, else the host name.
 - `jmpdsk url [same options]` prints that line without starting.
 - `jmpdsk token [--new]` prints the token; `--new` replaces it.
+- `jmpdsk guide` prints the agent guide, `AGENTS.md`.
 
 ## Workspace
 
 Default file `~/projects/jmpdsk.json`; paths are relative to `projects`:
 
 ```json
-{"title": "CAMotics", "projects": "~/projects",
- "docs": ["camotics-online/docs", "jmpsaas/design"],
- "progress": "camotics-online/docs/progress.json", "port": 8253}
+{"title": "My workspace", "projects": "~/projects",
+ "docs": ["myproject/docs", "otherproject/design"],
+ "progress": "myproject/docs/progress.json", "port": 8253}
 ```
 
 The server watches the file; edits change the mounts without a restart
@@ -51,8 +52,8 @@ to use and their settings (see Modules), e.g.
 
 ## Static paths
 
-- `/<doc path>/...`: each doc folder, e.g. `/camotics-online/docs/plan.html`,
-  `/jmpsaas/design/email.html`. A folder URL serves its `index.html` or
+- `/<doc path>/...`: each doc folder, e.g. `/myproject/docs/plan.html`,
+  `/otherproject/design/email.html`. A folder URL serves its `index.html` or
   `plan.html`. Served HTML gets the live-reload script (below) unless the
   URL contains `noreload`.
 - `/_/widgets.js`, `/_/widgets.css`, `/_/agents.js`, `/_/agents.html`: the
@@ -64,28 +65,29 @@ to use and their settings (see Modules), e.g.
 ## GET /_workspace
 
 ```json
-{"title": "CAMotics", "docs": [
-  {"project": "camotics-online", "path": "camotics-online/docs",
-   "url": "/camotics-online/docs/",
-   "docs": [{"url": "/camotics-online/docs/plan.html", "title": "..."}]}]}
+{"title": "My workspace", "docs": [
+  {"project": "myproject", "path": "myproject/docs",
+   "url": "/myproject/docs/",
+   "docs": [{"url": "/myproject/docs/plan.html", "title": "..."}]}]}
 ```
 
 `title` is the page's `<title>`, else its file name. Docs in subfolders are
-included (`/camotics-online/docs/engine/x.html`), sorted by URL.
+included (`/myproject/docs/engine/x.html`), sorted by URL.
 
 ## GET /_docs
 
-`["/camotics-online/docs/plan.html", ...]`: every served HTML page.
+`["/myproject/docs/plan.html", ...]`: every served HTML page.
 
 ## GET /_events (SSE)
 
-- Unnamed (`onmessage`): `["/camotics-online/docs/plan.html", ...]`, the URLs
+- Unnamed (`onmessage`): `["/myproject/docs/plan.html", ...]`, the URLs
   of changed files. A widgets file or the progress file also appears under
   `/_/`. Live reload reloads a page when one of them is the page or a
   resource it loaded, and keeps its scroll position.
 - `workspace`: the `/_workspace` body, when a doc is added, removed or
   retitled, or the workspace file changes.
 - `agents` (only with `?agents`): the `/_agents` body on every change.
+- `artifacts` (only with `?agents`): the `/_artifacts` body on every change.
 - `: ping` every 15 s. No event on connect: fetch the GETs first.
 
 The injected script stores its EventSource in `window.DOCS_EVENTS`.
@@ -93,13 +95,14 @@ The injected script stores its EventSource in `window.DOCS_EVENTS`.
 ## Agents
 
 Sessions and agents come from agent modules (see Modules); Claude Code
-(`claude`) is the only one today. Claude Code hooks (`bin/hook`) POST to
+(`claude`) is the only one today. Claude Code hooks (`jmpdsk hook`) POST to
 `/_hook` (all events), the
-statusLine command (`bin/statusline`) POSTs to `/_statusline`,
-`bin/status "<name>" "<line>"` POSTs `name`, `line` (form encoded) to
-`/_status`. Each answers an empty 200. All three send the token as a bearer
+statusLine command (`jmpdsk statusline`) POSTs to `/_statusline`,
+`jmpdsk status "<name>" "<line>"` POSTs `name`, `line` (form encoded) to
+`/_status`. Each answers an empty 200. `jmpdsk hook` on PermissionRequest
+asks the owner instead (see Approvals). All three send the token as a bearer
 token to `$JMPDSK_URL`, else `https://localhost:$JMPDSK_PORT` (8253), and
-trust the self-signed `cert.pem` if there is one. `bin/hook` posts nothing
+trust the self-signed `cert.pem` if there is one. `jmpdsk hook` posts nothing
 when `JMPDSK_PROBE` is set: the CLI jmpdsk starts only to read its commands
 and models is no session.
 
@@ -108,18 +111,23 @@ and models is no session.
 ```json
 {"sessions": [{"id", "module", "path", "cwd", "repo", "title", "started", "last",
    "state": "idle|working|ended", "tool": {"name", "input"} | null,
-   "busy": epoch s | null, "model", "ctx", "keep"?, "timers": [...],
+   "busy": epoch s | null, "model", "ctx", "keep"?, "account"?, "timers": [...],
+   "asks": [ask, ...],      // what waits on the owner: see Approvals
    "agents": [{"id", "module", "path", "started", "last", "finished", "stopped",
-     "desc", "type", "tool", "busy", "model", "ctx"}]}],
+     "desc", "type", "tool", "busy", "model", "ctx", "asks"}]}],
  "archived": [{"id", "module", "path", "cwd", "repo", "title", "started", "last",
    "state": "archived", "agents": []}],
  "status": {"<name>": [[epoch s, "line"], ...]},   // last 5 per name
  "modules": [{"id": "claude", "name": "Claude Code",
    "actions": ["send", "new", ...],  // remote actions; [] without --remote
    "modes": ["bypassPermissions", ...],  // permission modes, default first
-   "plan": true,               // plan limits apply; false: billed per token
+   "plan": true,               // a subscription login: plan limits apply
    "usage": {"limits": [{"kind", "group", "percent", "severity", "resets_at",
      "model"}], "updated"},    // {} when plan is false
+   "login": {"loggedIn", "authMethod", "email", "subscriptionType"},
+                               // Claude: from `claude auth status`
+   "accounts": ["subscription", "api", "openrouter"],  // usable now
+   "account": "subscription",  // the default for new sessions
    "tokens": {"five_hour": {"calls", "input", "cached", "output"}, "seven_day": {...}},
    "windows": {"<model id>": context window tokens}}],
  "usage": {...}, "tokens": {...},  // the first module's that has them
@@ -164,6 +172,103 @@ tags. Only a module's transcripts: for Claude, `.jsonl` under
 
 An image file under the projects folder or `/tmp/claude-<uid>/`.
 
+## Approvals
+
+Tool approvals and questions (AskUserQuestion) waiting on the owner, from
+every session and agent, in one store. Sources: `jmpdsk hook` on Claude
+Code's PermissionRequest event, and in remote mode the Agent SDK's
+`can_use_tool` for sessions this server drives (their PermissionRequest
+hooks get no answer: the SDK asks). No `--remote` needed. Each ask is in
+`/_agents` under its session (`asks`) or, from a subagent, its agent:
+
+```json
+{"id": "<uuid, or the tool_use id>", "session": "<session id>",
+ "agent": "<agent id>" | null, "tool": "Bash" | null,
+ "input": {"command": "..."},  // the tool input, strings cut to 20000
+ "title": "",                  // the CLI's prompt sentence, may be ""
+ "time": 1764800000.0}
+```
+
+`tool` null: a prompt only its terminal can answer (a Notification with
+`notification_type` `permission_prompt` and nothing else waiting in that
+session); `title` is its message. It leaves at the next hook event of
+that session or agent.
+
+- `POST /_approvals/answer` `{id, deny?, message?, answers?, notes?}` →
+  `{}`. Allows, or with `deny: true` denies (`message`: why, for Claude;
+  else "The user denied this." or, for a question, "The user declined to
+  answer."). A question needs `answers` (as for `/_remote/answer`); they
+  go into its input. 404 when it is gone, 409 for a terminal prompt, 400
+  for a question without answers.
+- `POST /_approvals/ask` (the PermissionRequest hook input) → `{id}`, or
+  `{}` when no module lists it (a session this server drives).
+- `GET /_approvals/wait?id=<id>` → `{decision}` once answered, else `{}`
+  after 25 s; 404 when gone. `decision` is the hook's: `{"behavior":
+  "allow"}`, `{"behavior": "allow", "updatedInput": {...}}` (a question)
+  or `{"behavior": "deny", "message": "..."}`.
+
+`jmpdsk hook` on PermissionRequest asks, polls `wait` until it gets a
+decision and prints
+`{"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": ...}}`.
+When jmpdsk is unreachable, the ask is gone or the hook is killed (its
+`timeout`), it prints nothing and Claude Code asks its own way. An ask
+leaves, unanswered, when:
+
+- PostToolUse or PostToolUseFailure of the same session or agent has the
+  same tool and input (answered in its terminal);
+- its agent stops (Stop, SubagentStop), or its session starts again or ends
+  (SessionStart, SessionEnd);
+- a hook ask's hook has not polled for 60 s;
+- a driven session's turn ends or is stopped.
+
+## Artifacts
+
+Files, folders and local web servers agents publish, by Claude session.
+Registered, not copied. Kept in `$JMPDSK_CONFIG/artifacts.json`. Behind the
+same auth as everything else; no `--remote` needed.
+
+```json
+{"id": "report", "session": "<Claude session id>|unassigned", "title": "...",
+ "kind": "file|dir|proxy", "created": 1764800000.0,
+ "path": "/abs/path",       // proxy: the upstream base path, e.g. "/"
+ "port": 5173,              // proxy only
+ "url": "/_a/report/"}      // a file: /_a/<id>/<file name>
+```
+
+- `GET /_artifacts` → `[artifact, ...]`, oldest first.
+- `POST /_artifacts/add` `{path, title?, session?}` → the artifact. A file
+  or folder (absolute path). Its id is the file name without extension,
+  lower case, made unique with `-2`, `-3`, ... The same path and session
+  again updates the title. 400 when the path does not exist.
+- `POST /_artifacts/proxy` `{name, port, path?, title?, session?}` → the
+  artifact. `name` is its id: `[a-z0-9][a-z0-9_.-]*`, up to 64. The same
+  name again replaces a proxy; 409 when a file or folder has it.
+- `DELETE /_artifacts/<id>` → `{}`. 404 when unknown. The files stay.
+- `/_a/<id>/...`: a file artifact at `/_a/<id>/` and `/_a/<id>/<file
+  name>`; a folder's files, a folder URL serving its `index.html` (or
+  `plan.html`), else a list of links. HTML gets the live-reload script
+  unless the URL contains `noreload`. The watcher sends changed artifact
+  files under `/_a/` like docs (a folder's `index.html` also as the folder
+  URL).
+- A proxy passes any method on `/_a/<name>/<rest>?<query>` to
+  `http://127.0.0.1:<port><path>/<rest>?<query>` and streams the answer
+  back (SSE works). Not passed on: hop-by-hop headers, `Authorization`,
+  jmpdsk's cookie. Added: `X-Forwarded-Prefix: /_a/<name>`,
+  `X-Forwarded-Host`, `X-Forwarded-Proto`. A `Location` on the upstream
+  origin or under `path` maps into `/_a/<name>/`. 502 when nothing answers.
+  WebSockets are not proxied. Only loopback: the target is always
+  `127.0.0.1`.
+- Other methods on a file or folder artifact: 405.
+
+`jmpdsk artifact add <path> | proxy <name> <port> [--path P]` (both with
+`[--title T] [--session ID]`), `list`, `remove <id>`: the CLI for these,
+with the token as a bearer token, to `$JMPDSK_URL`, else
+`https://localhost:$JMPDSK_PORT` (8253), trusting `cert.pem` if there is
+one. The session defaults to `$CLAUDE_CODE_SESSION_ID` (Claude Code sets it
+for its tools; subagents get their parent's), else `unassigned`. In the
+app, a session's artifacts are rows under it; those of no listed session
+are under Artifacts.
+
 ## Remote mode (`--remote`)
 
 Each action goes to the module of session `id`, else of `module` (POST
@@ -172,7 +277,7 @@ body or GET query), else the first module that has it; a module's
 rest of this section is the Claude module.
 
 The server drives Claude Code sessions through the Claude Agent SDK
-(`.venv`; `bin/jmpdsk` re-runs itself under that Python). One long-lived
+(`pip install "jmpdsk[remote]"`; without it `--remote` exits). One long-lived
 SDK client (one `claude` process) per session: the first turn starts it and
 it stays until jmpdsk exits or the session is archived. Each new prompt goes
 to it. Background agents and timers live in that process, so their
@@ -180,15 +285,45 @@ completions and timer fires start turns by themselves; those stream like any
 other turn. At most one turn per session runs at a time. Without
 `--remote` every `/_remote/*` path is 404. Auth as above.
 
-With a Claude API key in the workspace file (`modules.claude`: one of
-`api_key_env` (a variable name), `api_key_file` (a path) or `api_key`),
-the server's sessions and its commands/models probes get it as
-`ANTHROPIC_API_KEY`, which the CLI prefers to the login. The key is read
-fresh for each new client; a session's client restarts at its next turn
-when it changes. A
-key that is named but missing fails the turn. The Claude module's `plan` is
-then false, its `usage` is `{}` and plan limits are not polled. The key is
-never logged or returned.
+### Accounts
+
+Each session the server drives runs on one account, `account` in its
+`/_agents` entry:
+
+- `subscription`: the CLI's Claude login. No auth variables.
+- `api`: `ANTHROPIC_API_KEY=<key>`, from `modules.claude` `api_key_env` (a
+  variable name), `api_key_file` (a path) or `api_key`.
+- `openrouter`: OpenRouter's Claude Code setup:
+  `ANTHROPIC_BASE_URL=https://openrouter.ai/api`,
+  `ANTHROPIC_AUTH_TOKEN=<key>`, `ANTHROPIC_API_KEY=""` and
+  `ANTHROPIC_DEFAULT_{FABLE,OPUS,SONNET,HAIKU}_MODEL=~anthropic/claude-<x>-latest`
+  (`[1m]` except Haiku), the targets of the CLI's model aliases. Key from
+  `openrouter_key_env`, `openrouter_key_file` or `openrouter_key`.
+
+At start the server takes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
+`ANTHROPIC_BASE_URL` out of its own environment (an `*_key_env` may still
+name them): a session gets only its account's. `accounts` in `modules[]`
+lists the usable ones: `subscription` when logged in, a key account when
+the workspace file names its key. `account` is the default for a session
+that has none: the first usable one, else `subscription`. A session keeps
+its account in `~/.cache/jmpdsk/accounts.json`. Keys are read fresh for
+each new client and never logged or returned; a session's client restarts
+at its next turn when its key changes. A key that is named but missing
+fails the turn. The commands/models probes run on the default account.
+`plan` is true with a subscription login; then plan limits are polled.
+
+### Login
+
+`login` in `modules[]` is `claude auth status --json`, read at start, every
+150 s and after a login or logout. `authMethod`: `claude.ai` for a
+subscription, `none` when logged out. The CLI is the one the Agent SDK
+bundles, else `claude` on PATH, with the server's config directory
+(`CLAUDE_CONFIG_DIR`, else `~/.claude`).
+
+`claude auth login` (subscription) runs in a pseudo-terminal, without a
+browser on the server. It prints a sign-in URL; signing in there shows a
+code, which goes back to the CLI. One login at a time; one left unfinished
+is killed after 10 minutes.
 
 ### State in /_agents (all modes)
 
@@ -239,8 +374,8 @@ A session with only queued messages has an entry with `running: false`.
   fired).
 - Streaming: `partial` grows; the finished message comes from `/_log`; the
   server also bumps `agents`, so pages re-pull it.
-- Question asked: a new key in `asks` (the tool_use id). Answered or
-  declined: the key leaves.
+- Question asked: a new key in `asks` (the tool_use id), the ask as in
+  Approvals. Answered or declined: the key leaves.
 - Activity: from the stream. `thinking` from the request until a block
   starts and after tool results go back, `writing` while text streams,
   `tool` from a tool_use block's start (input `{}` until the block is whole).
@@ -275,14 +410,24 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   when the message goes out. 409 `{"warn": "recent"}` when the session was
   not driven by this server and had a hook event or transcript write in the
   last 3 minutes: confirm, then resend with `force: true`.
-- `/_remote/new` `{cwd, prompt, module?, model?, effort?, mode?}` →
-  `{id, qid}`. A new session in directory `cwd`; it is in `sessions` at
-  once.
+- `/_remote/new` `{cwd, prompt, module?, account?, model?, effort?, mode?}`
+  → `{id, qid}`. A new session in directory `cwd`, on `account` (default:
+  the module's `account`); it is in `sessions` at once.
+- `/_remote/account` `{id, account}` → `{}`. Moves the session to another
+  account. Ends its client, with its background agents and timers; the
+  next turn starts one on the new account. 409 while a turn runs.
+- `/_remote/login` `{}` → `{url}`: starts a login (or returns the running
+  one's URL). `{code}` → `{}` once the CLI accepted it, else 400 with the
+  CLI's last line (the login is then over). `{cancel: true}` → `{}`: kills
+  it. 409 for a code with no login running; 504 when the CLI does not
+  answer.
+- `/_remote/logout` `{}` → `{}`. Runs `claude auth logout`.
 - `/_remote/cancel` `{id, qid}` → `{}`. Removes a `queued` or `failed`
   message. 404 when it is not one.
 - `/_remote/retry` `{id, qid}` → `{}`. Queues a `failed` message again, in
   its place. 404 when it is not one.
-- `/_remote/answer` `{id, ask, answers?, notes?, deny?}` → `{}`.
+- `/_remote/answer` `{id, ask, answers?, notes?, deny?, message?}` → `{}`:
+  `/_approvals/answer` for ask `ask` of session `id`.
   AskUserQuestion: `answers` maps each question text to the chosen label,
   labels joined with ", " for multiSelect, or the "Other" text; `notes` maps
   question text to a note. Tool approval: `{}` allows. `deny: true` declines
@@ -310,7 +455,7 @@ Errors: `{"error": "..."}` with 400/404/409/500.
 ## Modules
 
 A module brings one kind of agent: a file (or package) in
-`server/modules/`, found at start. The workspace file's `modules` names
+`jmpdsk/modules/`, found at start. The workspace file's `modules` names
 the ones to use and holds their settings; without it, the modules with
 `DEFAULT`. `modules.config(ID)` reads a module's settings fresh. A module
 provides:
@@ -327,14 +472,19 @@ provides:
   not its own.
 - `HOOKS`: `{"/_<path>": f(body)}`, the POST paths it takes events on;
   each answers an empty 200.
+- `ask(body)` (optional) → `{session, agent, tool, inp}` for a hook's
+  approval request (`/_approvals/ask`) to list, else `None`. Its own asks go
+  to `approvals.add`, answered through a callback.
 - `POST`, `GET`: remote actions, `{name: f(q)}`. A POST one returns
   `(code, body)`, a GET one the body. Their names are its `actions`. The
   app uses `send`, `stop`, `cancel`, `retry`, `answer`, `new`, `archive`,
-  `restore`, `commands` and `models`, and only those a module has.
+  `restore`, `account`, `login`, `logout`, `commands` and `models`, and
+  only those a module has.
 - `runs()` → its sessions' turn state, as in `/_remote/events`.
-- `usage()` → `{plan, usage?, tokens?, windows?}`, as in `modules[]`. The
-  header shows `usage.limits` bars when `plan`, else `tokens` totals.
+- `usage()` → `{plan, usage?, tokens?, windows?, login?, accounts?,
+  account?}`, as in `modules[]`. The header shows `login`, `usage.limits`
+  bars when `plan`, and `tokens` totals unless `plan` is the only account.
 
 `listing`, `usage`, `runs` and the `HOOKS` functions run holding
 `core.cond`; call `core.bump('agents')` (or `'remote'`) after a change
-made outside them. The Claude module is `server/modules/claude_code/`.
+made outside them. The Claude module is `jmpdsk/modules/claude_code/`.

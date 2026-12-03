@@ -194,7 +194,7 @@
     chev: svg('<path d="M4 6l4 4 4-4"/>'),
   }
 
-  // One line for a tool call: "Edit cam-design.html", "Bash: <description>"
+  // One line for a tool call: "Edit design.html", "Bash: <description>"
   function summary(name, i) {
     i = i || {}
     if (name === 'AskUserQuestion' && i.questions) return 'AskUserQuestion: ' + (i.questions[0]?.header || i.questions[0]?.question || '')

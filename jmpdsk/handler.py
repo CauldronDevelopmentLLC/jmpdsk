@@ -1,11 +1,17 @@
 'HTTP: docs, widgets and the app; agents, hooks and SSE; remote mode.  See API.md.'
-import http.server, json, mimetypes, os, socketserver, sys, time
-from urllib.parse import parse_qs, unquote, urlparse
-from . import auth, modules, workspace
+import html, http.client, http.server, json, mimetypes, os, socketserver, sys, time
+from urllib.parse import parse_qs, quote, unquote, urlparse
+from . import approvals, artifacts, auth, modules, workspace
 from .core import bump, cond, versions
 
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml'}
+# Headers a proxied artifact neither gets nor sends: hop by hop, and jmpdsk's own
+DROP = {'connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'transfer-encoding',
+  'upgrade', 'host', 'authorization', 'cookie'}
+# POST paths that answer JSON: f(body) -> (code, body)
+API = {**{'/_artifacts/' + k: f for k, f in artifacts.POST.items()},
+  '/_approvals/ask': modules.ask, '/_approvals/answer': approvals.answer}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -36,12 +42,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
     self.send_header('Location', url)
     self.end_headers()
 
-  def do_POST(self):
+  def allowed(self):
+    'Signed in; scripts use the token, a browser must post from a page of this server.'
     how = auth.check(self)
-    if not how: return
-    # A browser's POST must come from a page of this server; scripts use the token
-    if how == 'cookie' and not auth.same_origin(self): return self.send_error(403)
+    if how == 'cookie' and not auth.same_origin(self): self.send_error(403)
+    else: return how
+
+  def do_POST(self):
+    if not self.allowed(): return
+    if self.path.startswith('/_a/'): return self.artifact(urlparse(self.path))
     data = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+    f = API.get(self.path)
+    if f:
+      try: code, body = f(json.loads(data))
+      except (ValueError, KeyError, TypeError, AttributeError): return self.send_error(400)
+      return self.send_json(body, code)
     if self.path.startswith('/_remote/'):
       try:
         q = json.loads(data)
@@ -81,6 +96,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
       except (KeyError, ValueError, OSError): log = None
       return self.send_json(log) if log else self.send_error(404)
     if url.path == '/_image': return self.image(q.get('path', [''])[0])
+    if url.path == '/_approvals/wait':
+      code, body = approvals.wait(q.get('id', [''])[0])
+      return self.send_json(body, code)
+    if url.path == '/_artifacts':
+      with cond: return self.send_json(artifacts.listing())
     if url.path.startswith('/_remote/'):
       if not modules.remote: return self.send_error(404)
       if url.path == '/_remote/events': return self.remote_events()
@@ -91,7 +111,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
       try: return self.send_json(f(q))
       except Exception as e: return self.send_json(dict(error = str(e)), 500)
 
-    path = workspace.translate(unquote(url.path))
+    art = url.path.startswith('/_a/')
+    if art:
+      a, rest = artifacts.find(url.path)
+      if a and a['kind'] == 'proxy': return self.proxy(a, rest, url)
+      path = a and artifacts.translate(a, rest)
+    else: path = workspace.translate(unquote(url.path))
     if not path: return self.send_error(404)
     app = path == workspace.APP or path.startswith(workspace.APP + '/')
     if app and not os.path.exists(workspace.APP):
@@ -102,6 +127,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
       if not url.path.endswith('/'): return self.redirect(url.path + '/')
       path = next((os.path.join(path, n) for n in ('index.html', 'plan.html')
         if os.path.exists(os.path.join(path, n))), path)
+      if art and os.path.isdir(path): return self.listing(path)
     # History routing: an app path that is not a file gets the app
     if app and not os.path.exists(path) and '.' not in os.path.basename(url.path):
       path = os.path.join(workspace.APP, 'index.html')
@@ -114,11 +140,68 @@ class Handler(http.server.BaseHTTPRequestHandler):
       body = body[:i] + workspace.INJECT + body[i:] if i != -1 else body + workspace.INJECT
     self.send_body(body, 'text/html; charset=utf-8')
 
+  def do_DELETE(self):
+    'DELETE /_artifacts/<id>; other methods reach only proxied artifacts.'
+    if not self.allowed(): return
+    url = urlparse(self.path)
+    if url.path.startswith('/_a/'): return self.artifact(url)
+    if self.command != 'DELETE' or not url.path.startswith('/_artifacts/'): return self.send_error(404)
+    code, body = artifacts.remove(unquote(url.path[12:]))
+    self.send_json(body, code)
+  do_PUT = do_PATCH = do_OPTIONS = do_DELETE
+
+  def artifact(self, url):
+    'A request other than GET to /_a/: only a proxied artifact takes it.'
+    a, rest = artifacts.find(url.path)
+    if a and a['kind'] == 'proxy': return self.proxy(a, rest, url)
+    self.send_error(405 if a else 404)
+
+  def proxy(self, a, rest, url):
+    'Pass the request on to the loopback server of artifact a; stream its answer back.'
+    if rest is None: return self.redirect(url.path + '/')
+    n = int(self.headers.get('Content-Length', 0))
+    body = self.rfile.read(n) if n else None
+    hs = {k: v for k, v in self.headers.items() if k.lower() not in DROP}
+    ours = f'jmpdsk-{self.server.server_address[1]}='
+    cookies = [c for c in self.headers.get('Cookie', '').split('; ') if c and not c.startswith(ours)]
+    if cookies: hs['Cookie'] = '; '.join(cookies)
+    hs.update({'X-Forwarded-Prefix': f'/_a/{a["id"]}', 'X-Forwarded-Host': self.headers.get('Host', ''),
+      'X-Forwarded-Proto': 'https' if self.server.tls else 'http'})
+    conn = http.client.HTTPConnection('127.0.0.1', a['port'], timeout = 10)
+    try:
+      conn.request(self.command, a['path'].rstrip('/') + '/' + rest + ('?' + url.query if url.query else ''),
+        body, hs)
+      sock = conn.sock  # the response may take it over
+      r = conn.getresponse()
+      sock.settimeout(None)  # a stream (SSE) may idle
+    except OSError as e:
+      conn.close()
+      return self.send_body(f'Nothing answers on 127.0.0.1:{a["port"]}: {e}', 'text/plain; charset=utf-8', 502)
+    self.send_response(r.status, r.reason)
+    for k, v in r.getheaders():
+      if k.lower() not in DROP: self.send_header(k, artifacts.location(a, v) if k.lower() == 'location' else v)
+    self.end_headers()
+    try:
+      while chunk := r.read1(65536):
+        self.wfile.write(chunk)
+        self.wfile.flush()
+    except OSError: pass
+    finally:
+      r.close()
+      conn.close()
+
+  def listing(self, path):
+    'A folder artifact without index.html: links to its files.'
+    names = sorted(n + '/' * os.path.isdir(os.path.join(path, n)) for n in os.listdir(path) if n[0] != '.')
+    links = ''.join(f'<li><a href="{quote(n)}">{html.escape(n)}</a>' for n in names)
+    self.send_body(f'<!doctype html><meta charset="utf-8"><title>{html.escape(os.path.basename(path))}'
+      f'</title><ul>{links}</ul>', 'text/html; charset=utf-8')
+
   def image(self, path):
     'An image named in a transcript: only images, only under the project or scratch dirs.'
     path = os.path.realpath(path)
     kind = IMAGES.get(os.path.splitext(path)[1].lower())
-    roots = (workspace.projects + '/', f'/tmp/claude-{os.getuid()}/')
+    roots = (workspace.projects + '/', '/tmp/')  # agents' screenshots land in /tmp
     if not kind or not path.startswith(roots) or not os.path.isfile(path):
       return self.send_error(404)
     with open(path, 'rb') as f: self.send_body(f.read(), kind)
@@ -138,8 +221,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     except (BrokenPipeError, ConnectionResetError): pass
 
   def events(self, with_agents):
-    'Changed file URLs (unnamed), "workspace", and with agents "agents".'
-    kinds = ('files', 'workspace') + (('agents',) if with_agents else ())
+    'Changed file URLs (unnamed), "workspace", and with agents "agents" and "artifacts".'
+    kinds = ('files', 'workspace') + (('agents', 'artifacts') if with_agents else ())
     with cond: seen = {k: versions[k] for k in kinds}
     def step():
       new = lambda: [k for k in kinds if versions[k] != seen[k]]
@@ -150,6 +233,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
           seen[k] = versions[k]
           if k == 'files': msg += b'data: ' + workspace.changed_urls.encode() + b'\n\n'
           elif k == 'workspace': msg += b'event: workspace\ndata: ' + workspace.workspace_json.encode() + b'\n\n'
+          elif k == 'artifacts': msg += b'event: artifacts\ndata: ' + json.dumps(artifacts.listing()).encode() + b'\n\n'
           else: msg += b'event: agents\ndata: ' + modules.agents_json().encode() + b'\n\n'
       return msg, 0.3 if 'agents' in ks else 0  # coalesce bursts of hook events
     self.stream(step)

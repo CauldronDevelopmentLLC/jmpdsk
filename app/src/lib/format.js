@@ -17,6 +17,9 @@ export const dur = t => {
 
 export const kTok = n => n < 1e3 ? n : n < 1e6 ? `${Math.round(n / 1e3)}k` : `${(n / 1e6).toFixed(2)}M`
 
+// Fill color for p percent: green through yellow to red
+export const heat = p => `hsl(${140 * (1 - Math.min(100, p) / 100)} 70% 45%)`
+
 // One line for a tool call: "Edit cam-design.html", "Bash: <description>"
 export function summary(name, i) {
   i = i || {}
@@ -31,6 +34,12 @@ export function summary(name, i) {
 
 export const fields = i => Object.entries(i || {}).map(([k, v]) =>
   `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')
+
+// A tool call's input: a Bash command highlighted (sh), the other fields (body)
+export function toolInput(name, i) {
+  const {command, description, ...rest} = i || {}
+  return name === 'Bash' && command ? {sh: shell(command), body: fields(rest)} : {body: fields(i)}
+}
 
 export const resultText = c => typeof c === 'string' ? c : (c || []).map(b =>
   b.type === 'text' ? b.text : `[${b.type}]`).join('\n')

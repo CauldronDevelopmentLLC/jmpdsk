@@ -1,6 +1,6 @@
 // A transcript as display entries: messages, tool calls with their results
 import {reactive, shallowReactive} from 'vue'
-import {esc, fields, linkImages, markdown, resultText, shell, summary} from './format.js'
+import {esc, fields, linkImages, markdown, resultText, summary, toolInput} from './format.js'
 
 export function newLog(path) {
   return {path, offset: -1, entries: shallowReactive([]), tools: new Map()}
@@ -11,11 +11,9 @@ function tool(L, b) {
   if (b.name === 'AskUserQuestion' && i.questions) {
     const q = i.questions[0] || {}
     Object.assign(e, {k: 'ask', input: i, label: q.header || q.question || 'questions', body: fields(i)})
-  } else if (b.name === 'Bash' && i.command) {
-    const {command, description, ...rest} = i
-    Object.assign(e, {head: linkImages(esc(summary(b.name, i))), sh: shell(command),
-      body: Object.keys(rest).length ? fields(rest) : ''})
-  } else Object.assign(e, {head: linkImages(esc(summary(b.name, i)), i.file_path), body: fields(i)})
+  } else if (b.name === 'Bash' && i.command)
+    Object.assign(e, {head: linkImages(esc(summary(b.name, i))), ...toolInput(b.name, i)})
+  else Object.assign(e, {head: linkImages(esc(summary(b.name, i)), i.file_path), body: fields(i)})
   L.tools.set(b.id, e)
   L.entries.push(e)
 }

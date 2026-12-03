@@ -1,8 +1,9 @@
-<!-- What a tab shows: a doc, an agent, a session's timers, or nothing yet -->
+<!-- What a tab shows: a doc, an agent, a session's timers, an artifact, or nothing yet -->
 <script setup>
 import DocView from './DocView.vue'
 import AgentView from './AgentView.vue'
 import TimersView from './TimersView.vue'
+import ArtifactView from './ArtifactView.vue'
 defineProps({item: String})
 </script>
 
@@ -10,6 +11,7 @@ defineProps({item: String})
   <div class="view">
     <DocView v-if="item?.startsWith('doc:')" :url="item.slice(4)"/>
     <TimersView v-else-if="item?.startsWith('timers:')" :id="item"/>
+    <ArtifactView v-else-if="item?.startsWith('artifact:')" :id="item.slice(9)"/>
     <AgentView v-else-if="item" :id="item"/>
     <p v-else class="ag-mut empty">Pick an agent or a doc on the left.</p>
   </div>

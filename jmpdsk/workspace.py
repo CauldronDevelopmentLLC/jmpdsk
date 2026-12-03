@@ -3,7 +3,8 @@
 A change to a served file sends its URLs to open pages, which reload when the
 page or something it loaded changed.  The workspace file is watched too.'''
 import html, json, os, re, time
-from .core import ROOT, bump, cond, read_json
+from . import artifacts
+from .core import ROOT, bump, cond, read_json, walk
 
 WIDGETS = os.path.join(ROOT, 'widgets')
 APP = os.path.join(ROOT, 'app/dist')
@@ -57,13 +58,7 @@ def urls_of(p):
   out = ['/_/progress.json'] if p == progress else []
   for prefix, root in mounts + [('/_/', WIDGETS)]:
     if p.startswith(root + '/'): out.append(prefix + os.path.relpath(p, root))
-  return out
-
-
-def walk(root):
-  for d, dirs, files in os.walk(root):
-    dirs[:] = [x for x in dirs if not x.startswith('.') and x != '__pycache__']
-    for f in files: yield os.path.join(d, f)
+  return out + artifacts.urls_of(p)
 
 
 DOCS = ('.html', '.md')
@@ -101,7 +96,8 @@ def docs():
 
 def snapshot():
   s = {}
-  for p in [path, progress] + [f for r in [WIDGETS] + [r for _, r in mounts] for f in walk(r)]:
+  for p in [path, progress] + [f for r in [WIDGETS] + [r for _, r in mounts] for f in walk(r)] + \
+      artifacts.files():
     try: s[p] = os.stat(p).st_mtime_ns
     except (OSError, TypeError): pass
   return s

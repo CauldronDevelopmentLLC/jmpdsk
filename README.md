@@ -19,38 +19,41 @@ The HTTP API is in [API.md](API.md).
 ## Install
 
 ```sh
-cd ~/projects/jmpdsk
-python3 -m venv .venv && .venv/bin/pip install claude-agent-sdk  # --remote only
-cd app && npm install && npm run build
+pip install "jmpdsk[remote] @ git+https://github.com/CauldronDevelopmentLLC/jmpdsk"
 ```
 
-The server itself needs only Python 3. Without `app/dist/`, `/` opens the
-first doc folder.
+Needs Python 3.11 or later, and Node.js with npm to build the web app.
+`[remote]` adds the Claude Agent SDK for `--remote`; leave it out
+otherwise. Install where Claude Code finds `jmpdsk` on its `PATH` (e.g.
+`pipx install` instead of `pip install`): its hooks run `jmpdsk hook`.
+
+From a clone, `bin/jmpdsk` runs the tree; build the app first with
+`cd app && npm install && npm run build`.
 
 ## Run
 
 ```sh
-bin/jmpdsk serve [workspace.json] [--remote] [--port N]
+jmpdsk serve [workspace.json] [--remote] [--port N]
 ```
 
 It prints the URL to open, with the access token, and the certificate's
 fingerprint (see Security). The default workspace is
 `~/projects/jmpdsk.json`. The port is `--port`, else the workspace's `port`,
-else 8253. `bin/jmpdsk --help` lists all options.
+else 8253. `jmpdsk --help` lists all options.
 
 ## Workspace file
 
 ```json
-{"title": "CAMotics", "projects": "~/projects",
- "docs": ["camotics-online/docs", "jmpsaas/design"],
- "progress": "camotics-online/docs/progress.json", "port": 8253}
+{"title": "My workspace", "projects": "~/projects",
+ "docs": ["myproject/docs", "otherproject/design"],
+ "progress": "myproject/docs/progress.json", "port": 8253}
 ```
 
 - `title`: shown in the app.
 - `projects`: the base folder. The other paths are relative to it. Its
   subfolders are the directories offered for new sessions.
 - `docs`: doc folders. Each one is served at its own path, e.g.
-  `/camotics-online/docs/plan.html`. HTML files in subfolders are included.
+  `/myproject/docs/plan.html`. HTML files in subfolders are included.
 - `progress`: the one progress file, also served at `/_/progress.json`.
 - `modules`: agent modules and their settings (see Modules). Adding or
   removing one needs a restart; settings apply at once.
@@ -60,21 +63,23 @@ else 8253. `bin/jmpdsk --help` lists all options.
 
 Add to `~/.claude/settings.json`. If jmpdsk runs on another port, set
 `JMPDSK_PORT` (or `JMPDSK_URL`, e.g. `http://localhost:8253` with `--http`)
-for `bin/hook`, `bin/status` and `bin/statusline`.
+for `jmpdsk hook`, `jmpdsk status` and `jmpdsk statusline`.
 
 ```json
 {
   "hooks": {
-    "SessionStart":       [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
-    "SessionEnd":         [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
-    "SubagentStart":      [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
-    "SubagentStop":       [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
-    "PreToolUse":         [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
-    "PostToolUse":        [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
-    "PostToolUseFailure": [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
-    "Stop":               [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}]
+    "SessionStart":       [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "SessionEnd":         [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "SubagentStart":      [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "SubagentStop":       [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "PreToolUse":         [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "PostToolUse":        [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "PostToolUseFailure": [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "Stop":               [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "Notification":       [{"matcher": "permission_prompt", "hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 2}]}],
+    "PermissionRequest":  [{"hooks": [{"type": "command", "command": "jmpdsk hook", "timeout": 3600}]}]
   },
-  "statusLine": {"type": "command", "command": "~/projects/jmpdsk/bin/statusline"}
+  "statusLine": {"type": "command", "command": "jmpdsk statusline"}
 }
 ```
 
@@ -82,34 +87,66 @@ The hooks report sessions, agents and tool calls. The status line command
 reports the context size and plan usage and prints a short line in the CLI.
 All send the token from `~/.config/jmpdsk/token` and fail silently when
 jmpdsk is not running. A hook gives up after 1 second and never blocks a
-tool call.
+tool call, except PermissionRequest: a tool approval or question waits in
+the app until you answer it there, for up to an hour (its `timeout`). When
+jmpdsk is not running, or the hour passes, Claude Code asks its own way.
+The Notification hook shows a prompt jmpdsk cannot answer (e.g. a sandbox
+network request) as waiting in its terminal.
 
 ## Modules
 
 Agents come from modules. Today there is one: Claude Code (`claude`), on by
 default. With more than one, the tree groups sessions by module.
 
-The Claude module can use a Claude API key instead of your Claude login,
-for the sessions jmpdsk starts (`--remote`). Name it in the workspace file:
+### Accounts and login
+
+Each session jmpdsk starts (`--remote`) runs on one account:
+
+- `subscription`: your Claude login (the CLI's, in `~/.claude`).
+- `api`: a Claude API key, billed per token.
+- `openrouter`: an OpenRouter key, billed per token.
+
+Pick it in the New session dialog and, per session, in its settings (the
+model · effort · account button). The default is the subscription when
+logged in, else the first key. Switching restarts the session's Claude
+process, which ends its background agents and timers. Sessions started
+elsewhere (VS Code, a terminal) keep their own login.
+
+Name the keys in the workspace file, one way each:
 
 ```json
-"modules": {"claude": {"api_key_env": "ANTHROPIC_API_KEY"}}
-"modules": {"claude": {"api_key_file": "~/.config/jmpdsk/anthropic-key"}}
+"modules": {"claude": {"api_key_env": "ANTHROPIC_API_KEY",
+                       "openrouter_key_file": "~/.config/jmpdsk/openrouter-key"}}
 ```
 
-- `api_key_env`: a variable in jmpdsk's environment.
-- `api_key_file`: a file holding only the key. Make it `chmod 600`.
-- `api_key`: the key itself. Then the workspace file holds a secret: make
-  it `chmod 600` and keep it out of git. Prefer the other two.
+- `api_key_env`, `openrouter_key_env`: a variable in jmpdsk's environment.
+- `api_key_file`, `openrouter_key_file`: a file holding only the key. Make
+  it `chmod 600`.
+- `api_key`, `openrouter_key`: the key itself. Then the workspace file holds
+  a secret: make it `chmod 600` and keep it out of git. Prefer the others.
 
-With a key, the header shows token totals instead of the plan limit bars,
-and jmpdsk stops polling plan limits. Sessions started elsewhere (VS Code,
-a terminal) keep their own login. Without a key nothing changes.
+OpenRouter sessions follow OpenRouter's Claude Code setup: the model
+aliases (opus, sonnet, haiku) map to its `~anthropic/claude-*-latest`
+models; "Other…" takes any OpenRouter id, e.g.
+`anthropic/claude-opus-5.5[1m]`.
+
+**Login**: the header shows the Claude login (`Claude Code: you@… ·
+subscription` or `Not logged in`). **Log in** runs `claude auth login` on
+the server: open the sign-in page it gives, sign in, and paste the code the
+page shows. An unfinished login ends after 10 minutes. **Log out** runs
+`claude auth logout`. With a login the header shows the plan limit bars;
+with a key, token totals too.
 
 ## Using the app
 
-- **Header**: plan usage (5 hour and 7 day limits, token totals), timers, and
-  the tab group switch.
+- **Header**: the Claude login, plan usage (5 hour and 7 day limits, token
+  totals), Waiting on you, the notifications bell, timers, and the tab group
+  switch.
+- **Waiting on you (N)**: every tool approval and question of every session
+  and agent. Allow or Deny (with a reason) approvals in the list; questions
+  open their log. An alert icon marks the agent and its session in the
+  tree, its log shows the request inline, and the page title counts them.
+  The bell turns on browser notifications while the page is hidden.
 - **Tree** (left): Agents (sessions with their agents and timers, then
   archived sessions) and Docs (by folder). Click an entry to open it.
 - **Tabs**: an entry opens in the active group's current tab. Lock a tab
@@ -127,6 +164,15 @@ a terminal) keep their own login. Without a key nothing changes.
   - **Archive / Restore**: moves a session to `~/.claude/archive` and back.
   - A session active elsewhere in the last 3 minutes (e.g. in VS Code) asks
     before you send.
+
+## Artifacts
+
+Agents publish files, folders and local web servers with `jmpdsk artifact`
+(see AGENTS.md). Each one shows under its session in the Agents tree, or
+under Artifacts when its session is not listed, and opens in a tab. The x
+on its row removes it; the files stay. The list is kept in
+`~/.config/jmpdsk/artifacts.json`. Like docs, artifacts run in your browser
+with jmpdsk's rights.
 
 ## Security
 
@@ -164,141 +210,23 @@ tool access. Only holders of its token get in.
   `bypassPermissions`: Claude runs tools without asking.
 - Usage polling reads the Claude login token from
   `~/.claude/.credentials.json` and sends it only to `api.anthropic.com`.
-- A Claude API key (see Modules) is read fresh for each session and passed
-  only to the `claude` processes jmpdsk starts. It is never logged or
-  shown.
+- API and OpenRouter keys (see Modules) are read fresh for each session and
+  passed only to the `claude` processes of sessions on that account. They
+  are never logged or shown. No session gets the server's own
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL`.
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). The Lucide icons in
+`app/src/icons/lucide/` are under the ISC license in that folder.
 
 # For agents
 
-Follow these rules when you write or update a doc in a workspace doc folder.
-
-## Where docs go
-
-- Put a new doc in any folder listed in the workspace file's `docs`. The app
-  and the server pick it up at once. No registration.
-- Give each doc a `<title>`. The tree shows it.
-- Link other docs by absolute path (`/jmpsaas/design/email.html`) or
-  relative path. Never by claude.ai artifact URL.
-
-## Layout of every doc
-
-Owner part, in this order:
-
-1. **Status**: `<h2>Status</h2>` and `<div class="owner-summary">`, at most
-   6 short lines: state, next step, what waits on the owner.
-2. **Milestones**: `<div data-progress-chart="<project id>"></div>` per project.
-3. **Decisions**: `<div data-decisions="<doc path>"></div>`. Gap lists
-   ("what to build next") go here too.
-
-Then `<hr class="agent-divider">` and the agent detail, in this order:
-
-4. **Design**: overview, architecture, data, contracts, diagrams.
-5. **Milestone details**: one card per item with `data-item="<id>"`:
-   done-when, dependencies, notes. Chart boxes scroll to it.
-6. **Risks**.
-7. **References**: related docs and research, short.
-
-## Widgets
-
-```html
-<link rel="stylesheet" href="/_/widgets.css">
-<script src="/_/widgets.js"></script>
-<div data-progress-chart="cam"></div>   <!-- bar and chart, owner part -->
-<div data-progress="cam"></div>         <!-- item table with notes and dates -->
-<div data-decisions="/camotics-online/docs/cam-design.html"></div>
-<div data-progress-all></div>           <!-- one row per project (front page) -->
-<div data-decisions-all></div>          <!-- open decisions of every doc -->
-<div data-agents></div>                 <!-- running agents; needs /_/agents.js -->
-<nav data-toc></nav>                    <!-- contents, first in <body> -->
-```
-
-- Every doc has `<nav data-toc></nav>` first in `<body>` and no contents
-  code of its own. It lists the h2 headings, each with its h3s. Children of
-  the nav (e.g. filter buttons) stay above the list. `data-toc-skip` on an
-  element leaves its headings out.
-- Never draw progress with page-specific code. A page script may read
-  `await window.PROGRESS` for text only.
-- Pages need the server; a `file://` page cannot fetch the JSON.
-
-## Progress: progress.json only
-
-All status lives in the workspace's progress file. No count, done/total or
-item state anywhere else: not in owner prose, not in a page script. To mark
-progress, edit progress.json only.
-
-```json
-{"projects": [
-  {"id": "cam", "title": "2D CAM", "doc": "/camotics-online/docs/cam-design.html",
-   "next": "optional one line", "state": "optional: stopped, paused, report, idea",
-   "groups": {"P1": "Phase 1"},
-   "items": [
-     {"id": "R3", "title": "Rotate and scale handles", "state": "todo"},
-     {"id": "P1.2", "title": "Login", "state": "done", "date": "2026-11-14", "note": "..."},
-     {"id": "J4", "title": "Jobs", "parts": {"J": ["server", "doing"], "A": ["app", "todo"]}}]}],
- "decisions": {...}}
-```
-
-- Item `state`: `todo`, `doing`, `done`, `dropped` (not counted).
-- An item with `parts` has no `state`; it is computed from the parts.
-- Project state is computed from its items unless `state` overrides it.
-- `doc` and decision keys are absolute URL paths.
-- Item ids match the ids in the doc's detail cards.
-- Chart form, from the project's data:
-  - `columns: [[key, name, layer]]` or items with `parts`: a grid, one row
-    per item, one column per track.
-  - `lanes: [[key, name, layer]]`, items with `lane`, `col` (and `label`,
-    `opt`, `span: [firstLane, lastLane]`), `edges: [[from, to]]`: swimlanes
-    with arrows.
-  - Otherwise: lanes by id prefix (`P1.3` → `P1`, `J4` → `J`), named by
-    `groups`.
-- Layers color boxes: saas, app, worker, cbang, store, ext, sbx (else gray).
-
-## Decisions
-
-In progress.json under `decisions`, keyed by doc path. Never in page HTML.
-
-```json
-"decisions": {"/camotics-online/docs/cam-design.html": [
-  {"id": "Q1", "q": "Question?", "state": "open", "text": "context",
-   "options": ["A ...", "B ..."], "recommend": "A, because ...", "when": "R3"},
-  {"id": "D1", "q": "Area", "state": "settled", "choice": "...",
-   "rejected": "option, and why", "date": "2026-11-20"}]}
-```
-
-Text may use `backticks` for code.
-
-## Writing
-
-- Owner part: no numbers. The charts show them.
-- US spelling. Short, plain sentences, active voice, one idea each.
-
-## Check a page
-
-After each edit, load the page and look for console errors (no output = OK):
-
-```sh
-chromium --headless=new --no-sandbox --disable-gpu --enable-logging=stderr \
-  --ignore-certificate-errors --virtual-time-budget=5000 --dump-dom \
-  "https://localhost:8253/camotics-online/docs/plan.html?noreload&token=$(cat ~/.config/jmpdsk/token)" \
-  2>&1 >/dev/null | grep CONSOLE
-```
-
-## Status lines
-
-At every step of your work, post one line:
-
-```sh
-~/projects/jmpdsk/bin/status "<agent name>" "<one line>"
-```
-
-The name is your task description. The agents page shows the last 5 lines.
+Agents working in a workspace follow [AGENTS.md](AGENTS.md): status lines,
+artifacts, the doc rules. `jmpdsk guide` prints it.
 
 ## Agent modules
 
 A new kind of agent (another vendor's CLI) is one new file in
-`server/modules/`. What it must provide is in API.md, "Modules". The app
+`jmpdsk/modules/`. What it must provide is in API.md, "Modules". The app
 shows only the actions a module lists.
-
-## Processes
-
-Never kill a process you did not start. That includes the jmpdsk server.

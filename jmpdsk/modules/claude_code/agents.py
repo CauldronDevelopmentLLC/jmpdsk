@@ -5,6 +5,7 @@ listed read-only.'''
 from datetime import datetime
 import glob, json, os, time
 from . import remote, timers
+from ... import approvals
 from ...core import DAY, read_json, trim
 
 PROJECTS = os.path.realpath(os.path.expanduser('~/.claude/projects'))
@@ -102,6 +103,26 @@ def agent(s, aid, t):
   return a
 
 
+def agent_of(sid, aid):
+  'A listed agent of session sid by its id from Claude Code, else None.'
+  aid = (aid or '').removeprefix('agent-')
+  return aid if aid in sessions.get(sid, {}).get('agents', {}) else None
+
+
+def settle(ev, e, sid, aid):
+  'Drop what waited on the owner and was settled elsewhere, or can wait no more.'
+  def gone(a, inp):
+    if a['session'] != sid: return False
+    if ev in ('SessionStart', 'SessionEnd'): return True  # a new process, or none
+    if a['agent'] != aid: return False
+    if not a['tool']: return ev != 'Notification'  # a terminal prompt: the agent moved on
+    if ev in ('Stop', 'SubagentStop'): return True
+    # The tool ran: answered in its terminal
+    return ev in ('PostToolUse', 'PostToolUseFailure') and \
+      (a['tool'], inp) == (e.get('tool_name'), e.get('tool_input'))
+  approvals.cancel(gone)
+
+
 def on_hook(e):
   ev, t, sid = e.get('hook_event_name'), time.time(), e.get('session_id')
   path = e.get('transcript_path')
@@ -111,6 +132,12 @@ def on_hook(e):
   aid = (e.get('agent_id') or '').removeprefix('agent-')
   if aid and aid not in s['agents'] and ev != 'SubagentStart' and \
     not os.path.exists(agent_base(s, aid) + '.meta.json'): aid = ''  # internal
+  settle(ev, e, sid, aid or None)
+  if ev == 'Notification':  # changes no state; a permission prompt waits in its terminal
+    if e.get('notification_type') == 'permission_prompt' and \
+      not any(a['session'] == sid for a in approvals.pending.values()):
+      approvals.add(sid, aid or None, None, {}, e.get('message') or 'Waiting for permission')
+    return
   if ev in ('SessionStart', 'SessionEnd'):
     # Agents die with their session's process; they never send SubagentStop
     for a in s['agents'].values():
@@ -139,6 +166,16 @@ def on_hook(e):
   elif ev == 'SessionStart' and e.get('source') != 'compact': timers.process_ended(s['timers'])
   if ev == 'Stop' and not s['title']:  # a new session gets its title later
     s['title'] = tail_info(s['path'])['title']
+
+
+def on_ask(e):
+  '''A PermissionRequest hook: an approval for the owner, unless this server
+  drives the session (its can_use_tool asks the owner).  Hold cond.'''
+  sid = e.get('session_id')
+  if not e.get('tool_name') or sid in remote.clients: return
+  on_hook(e)
+  if sid in sessions: return dict(session = sid, agent = agent_of(sid, e.get('agent_id')),
+    tool = e['tool_name'], inp = e.get('tool_input') or {})
 
 
 def seed():
@@ -205,7 +242,8 @@ def listing():
   for s in live:
     extra = {k: j for k, j in timers.durable(s['cwd']).items() if k not in have} \
       if owner.get(s['cwd']) is s else {}
-    out.append(dict(s, agents = [a for a in s['agents'].values() if cut < a['last']],
+    out.append(dict(s, account = remote.accounts.get(s['id']), asks = approvals.of(s['id']),
+      agents = [dict(a, asks = approvals.of(s['id'], a['id'])) for a in s['agents'].values() if cut < a['last']],
       timers = timers.listing(now, s['timers'], extra)))
   return dict(sessions = out, archived = arch, mine = sorted(remote.mine))
 

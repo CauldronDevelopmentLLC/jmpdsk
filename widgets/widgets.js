@@ -1,8 +1,8 @@
 // Shared widgets for the plan docs.  All status comes from progress.json.
-//   <div data-progress-chart="cam"></div>  bar and chart, near the top of a doc
-//   <div data-progress="cam"></div>        item table with notes and dates (agent detail)
+//   <div data-progress-chart="app"></div>  bar and chart, near the top of a doc
+//   <div data-progress="app"></div>        item table with notes and dates (agent detail)
 //   <div data-progress-all></div>          one row per project (the plan's front page)
-//   <div data-decisions="/camotics-online/docs/cam-design.html"></div>  the doc's
+//   <div data-decisions="/myproject/docs/design.html"></div>  the doc's
 //                                          decisions: open, then settled
 //   <div data-decisions-all></div>         open decisions of every doc
 //   <nav data-toc></nav>                   contents, first in <body>

@@ -1,7 +1,7 @@
 'Plan limits from Anthropic, token totals from transcripts, context windows.'
 from datetime import datetime
 import glob, json, os, time, urllib.request
-from . import key
+from . import login
 from ...core import DAY, bump, cond, read_json
 
 PROJECTS = os.path.realpath(os.path.expanduser('~/.claude/projects'))
@@ -11,8 +11,8 @@ usage, windows, tokens = {}, {}, {}  # plan limits; context window by model; tok
 
 
 def state():
-  'With an API key plan limits do not apply: token totals only.'
-  return dict(usage = {} if key.configured() else usage, windows = windows, tokens = tokens)
+  'Plan limits only with a subscription login.'
+  return dict(usage = usage if login.subscribed() else {}, windows = windows, tokens = tokens)
 
 
 def load_cache():
@@ -28,8 +28,11 @@ def save_cache():
 
 
 def on_statusline(d):
-  # The model's context window size
-  model, size = (d.get('model') or {}).get('id'), (d.get('context_window') or {}).get('context_window_size')
+  learn((d.get('model') or {}).get('id'), (d.get('context_window') or {}).get('context_window_size'))
+
+
+def learn(model, size):
+  'A model\'s context window size, from the statusline or an SDK result.'
   if model and size and windows.get(model) != size:
     windows[model] = size
     save_cache()
@@ -92,14 +95,17 @@ def fetch_limits():
 
 
 def limits_loop():
+  'The login state and plan limits, every 150 s and at once after a login or logout.'
   while True:
-    limits = None if key.configured() else fetch_limits()
+    login.changed.clear()
+    login.refresh()
+    limits = fetch_limits() if login.subscribed() else None
     if limits is not None:
       with cond:
         usage.clear(); usage.update(limits = limits, updated = time.time())
         bump('agents')
       save_cache()
-    time.sleep(150)
+    login.changed.wait(150)
 
 
 def tokens_loop():

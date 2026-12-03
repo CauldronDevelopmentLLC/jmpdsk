@@ -5,7 +5,7 @@ import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
 import {runs, post, notes, can} from '../lib/store.js'
 import {confirm} from '../lib/dialog.js'
 import Icon from './Icon.vue'
-import {prefsOf} from '../lib/prefs.js'
+import {prefsOf, accountOf} from '../lib/prefs.js'
 import {openDialog} from '../lib/dialog.js'
 import SettingsDialog from './SettingsDialog.vue'
 
@@ -174,7 +174,7 @@ const RECENT = 'jmpdsk-recent-cmds'  // last 5 slash commands sent, newest first
       <button v-if="can(mod, 'commands')" class="ag-icon cmdbtn" title="Slash commands" @click="toggleCmds">
         <Icon n="cmd"/></button>
       <button v-if="can(mod, 'models')" class="ag-icon" title="Model, effort and permissions"
-        @click="openDialog(SettingsDialog, {module: mod, model: x.model})"><Icon n="settings"/></button>
+        @click="openDialog(SettingsDialog, {module: mod, model: x.model, id, account: accountOf(x)})"><Icon n="settings"/></button>
       <span class="run" :class="{err}" :data-s="r.running && !err ? 'run' : ''">
         {{ err || (r.running ? r.stopping ? 'Stopping…' : 'Running…' : '') }}</span>
       <button v-if="r.running && can(mod, 'stop')" class="ag-btn stop" :disabled="r.stopping" @click="stop">Stop</button>

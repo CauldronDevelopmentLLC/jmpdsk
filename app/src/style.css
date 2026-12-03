@@ -16,9 +16,6 @@ body.dragging iframe { pointer-events: none; }
 .ag-ctx { display: block; height: 3px; border-radius: 2px;
   background: color-mix(in srgb, currentColor 10%, transparent); overflow: hidden; }
 .ag-ctx i { display: block; height: 100%; background: var(--w-saas); }
-.ag-ctx i[data-hi=true], .pg-bar i[data-hi=true] { background: var(--w-warn); }
-.ag-qm { display: inline-grid; place-items: center; width: 1.05rem; height: 1.05rem; margin-right: 5px;
-  border-radius: 50%; background: var(--w-warn); color: var(--w-surface); font-size: .7rem; }
 .ag-btn { padding: 4px 14px; border: 1px solid var(--w-rule); border-radius: 5px; cursor: pointer;
   background: var(--w-surface); color: var(--w-ink); font: inherit; font-size: .85rem; }
 .ag-btn.pri { background: var(--w-saas); border-color: var(--w-saas); color: var(--w-surface); }
