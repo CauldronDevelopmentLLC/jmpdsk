@@ -1,3 +1,0 @@
-#!/bin/sh
-# Claude Code statusLine command: jmpdsk statusline
-exec "$(dirname "$(readlink -f "$0")")/jmpdsk" statusline

@@ -9,7 +9,7 @@ jmpdsk at `$JMPDSK_URL`, else `https://localhost:$JMPDSK_PORT` (8253).
 At every step of your work, post one line:
 
 ```sh
-~/projects/jmpdsk/bin/status "<agent name>" "<one line>"
+jmpdsk status "<agent name>" "<one line>"
 ```
 
 The name is your task description. The agents page shows the last 5 lines.

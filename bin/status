@@ -1,3 +1,0 @@
-#!/bin/sh
-# status "<agent name>" "<one line>": show a status line on the agents page
-exec "$(dirname "$(readlink -f "$0")")/jmpdsk" status "$@"

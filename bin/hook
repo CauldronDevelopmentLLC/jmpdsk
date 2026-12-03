@@ -1,3 +1,0 @@
-#!/bin/sh
-# Claude Code command hook: jmpdsk hook
-exec "$(dirname "$(readlink -f "$0")")/jmpdsk" hook
