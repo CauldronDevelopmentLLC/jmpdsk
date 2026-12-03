@@ -1,17 +1,17 @@
 '''Access: one token, session cookies signed by a secret, and TLS.
 
-Files in DIR ($JMPDESK_CONFIG, else ~/.config/jmpdesk), readable by the
+Files in DIR ($JMPDSK_CONFIG, else ~/.config/jmpdsk), readable by the
 owner only: token, secret, and the self-signed cert.pem and key.pem.  The
 token and secret are read on every request, so a new token signs everyone
 out at once.'''
 import hashlib, hmac, ipaddress, os, re, secrets, socket, ssl, subprocess, sys
 from urllib.parse import parse_qsl, urlencode, urlparse
 
-DIR = os.path.expanduser(os.environ.get('JMPDESK_CONFIG') or '~/.config/jmpdesk')
+DIR = os.path.expanduser(os.environ.get('JMPDSK_CONFIG') or '~/.config/jmpdsk')
 MAX_AGE = 400 * 86400  # the longest browsers keep a cookie
-PAGE = b'''<!doctype html><title>jmpdesk: not signed in</title>
-<p>Not signed in. Open the URL <code>jmpdesk serve</code> printed, or run
-<code>jmpdesk url</code> to see it.</p>'''
+PAGE = b'''<!doctype html><title>jmpdsk: not signed in</title>
+<p>Not signed in. Open the URL <code>jmpdsk serve</code> printed, or run
+<code>jmpdsk url</code> to see it.</p>'''
 
 
 def write(name, value):
@@ -98,7 +98,7 @@ def check(h):
   '''How request h is signed in: "bearer" (scripts, hooks) or "cookie" (a
   browser).  Else None, after answering it: a GET with a valid ?token= gets
   the cookie and a redirect to its URL without the token, others a 401.'''
-  url, name = urlparse(h.path), f'jmpdesk-{h.server.server_address[1]}'
+  url, name = urlparse(h.path), f'jmpdsk-{h.server.server_address[1]}'
   q = parse_qsl(url.query, keep_blank_values = True)
   given = dict(q).get('token')
   if given is not None and h.command == 'GET' and valid(given, token()):

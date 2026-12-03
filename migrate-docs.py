@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 '''One-time switch of the CAMotics docs from camotics-online/docs/serve.py to
-jmpdesk.  Idempotent.
+jmpdsk.  Idempotent.
 
   migrate-docs.py [projects dir]      (default ~/projects)
 

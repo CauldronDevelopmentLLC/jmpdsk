@@ -1,14 +1,14 @@
 '''Serves the workspace's doc folders with live reload, the widgets, the app and
 the agents API over HTTPS, to holders of the token.  See API.md.  --remote
-needs the Agent SDK (.venv); bin/jmpdesk runs the server under it.'''
+needs the Agent SDK (.venv); bin/jmpdsk runs the server under it.'''
 import argparse, os, signal, sys, threading
 from . import agents, auth, remote, usage, workspace
 from .handler import Handler, Server
 
-parser = argparse.ArgumentParser(prog = 'jmpdesk', description = __doc__)
+parser = argparse.ArgumentParser(prog = 'jmpdsk', description = __doc__)
 parser.add_argument('cmd', choices = ('serve', 'url', 'token'),
   help = 'serve; url: print the URL to open; token: print the token')
-parser.add_argument('workspace', nargs = '?', default = '~/projects/jmpdesk.json')
+parser.add_argument('workspace', nargs = '?', default = '~/projects/jmpdsk.json')
 parser.add_argument('--port', type = int, help = "default: the workspace's port, else 8253")
 parser.add_argument('--host', default = '127.0.0.1', help = 'address to listen on; 0.0.0.0: all')
 parser.add_argument('--public-name', help = 'host name in the URL and certificate')
@@ -24,15 +24,15 @@ def main(args):
   o = parser.parse_args(args)
   if o.cmd == 'token': return print(auth.new_token() if o.new else auth.token())
   if o.http and not (o.insecure or auth.loopback(o.host)):
-    sys.exit('jmpdesk: --http off loopback sends the token in the clear; add --insecure to allow it')
-  if bool(o.cert) != bool(o.key): sys.exit('jmpdesk: --cert and --key go together')
+    sys.exit('jmpdsk: --http off loopback sends the token in the clear; add --insecure to allow it')
+  if bool(o.cert) != bool(o.key): sys.exit('jmpdsk: --cert and --key go together')
   workspace.path = os.path.realpath(os.path.expanduser(o.workspace))
   workspace.load()
   port = o.port or workspace.ws.get('port', 8253)
   name = auth.public_name(o.host, o.public_name)
   if not o.http:
     cert, key = (o.cert, o.key) if o.cert else auth.self_signed([name, 'localhost', '127.0.0.1', o.host])
-  line = f'jmpdesk at http{"" if o.http else "s"}://{name}:{port}/?token={auth.token()}' + \
+  line = f'jmpdsk at http{"" if o.http else "s"}://{name}:{port}/?token={auth.token()}' + \
     ('' if o.http else ' certificate SHA-256 ' + auth.fingerprint(cert))
   if o.cmd == 'url': return print(line)
   auth.header(auth.token())  # keep the hook's header file in step with the token

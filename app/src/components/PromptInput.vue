@@ -117,7 +117,7 @@ function complete(name) {
 }
 
 // The five most recently used commands first, then all of them by name
-const recent = () => JSON.parse(localStorage.getItem(RECENT) || '[]')
+const recent = () => JSON.parse(localStorage.getItem(RECENT) || localStorage.getItem('jmpdesk-recent-cmds') || '[]')
 const cmdList = computed(() => {
   if (!Array.isArray(cmds.value)) return {top: [], all: []}
   const all = [...cmds.value].sort((a, b) => a.name.localeCompare(b.name))
@@ -141,7 +141,7 @@ onUnmounted(() => removeEventListener('click', away))
 <script>
 const drafts = new Map()  // per session, across tabs
 const commands = {}       // cwd -> promise of the slash command list
-const RECENT = 'jmpdesk-recent-cmds'  // last 5 slash commands sent, newest first
+const RECENT = 'jmpdsk-recent-cmds'  // last 5 slash commands sent, newest first
 </script>
 
 <template>

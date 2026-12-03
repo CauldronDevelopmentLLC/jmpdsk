@@ -1,6 +1,6 @@
-# jmpdesk
+# jmpdsk
 
-jmpdesk is one local web app for a workspace of plan docs and the Claude Code
+jmpdsk is one local web app for a workspace of plan docs and the Claude Code
 agents that work on them.
 
 - Serves the HTML docs of several project folders. Pages reload by themselves
@@ -19,7 +19,7 @@ The HTTP API is in [API.md](API.md).
 ## Install
 
 ```sh
-cd ~/projects/jmpdesk
+cd ~/projects/jmpdsk
 python3 -m venv .venv && .venv/bin/pip install claude-agent-sdk  # --remote only
 cd app && npm install && npm run build
 ```
@@ -30,13 +30,13 @@ first doc folder.
 ## Run
 
 ```sh
-bin/jmpdesk serve [workspace.json] [--remote] [--port N]
+bin/jmpdsk serve [workspace.json] [--remote] [--port N]
 ```
 
 It prints the URL to open, with the access token, and the certificate's
 fingerprint (see Security). The default workspace is
-`~/projects/jmpdesk.json`. The port is `--port`, else the workspace's `port`,
-else 8253. `bin/jmpdesk --help` lists all options.
+`~/projects/jmpdsk.json`. The port is `--port`, else the workspace's `port`,
+else 8253. `bin/jmpdsk --help` lists all options.
 
 ## Workspace file
 
@@ -56,30 +56,30 @@ else 8253. `bin/jmpdesk --help` lists all options.
 
 ## Claude Code settings
 
-Add to `~/.claude/settings.json`. If jmpdesk runs on another port, set
-`JMPDESK_PORT` (or `JMPDESK_URL`, e.g. `http://localhost:8253` with `--http`)
+Add to `~/.claude/settings.json`. If jmpdsk runs on another port, set
+`JMPDSK_PORT` (or `JMPDSK_URL`, e.g. `http://localhost:8253` with `--http`)
 for `bin/hook`, `bin/status` and `bin/statusline`.
 
 ```json
 {
   "hooks": {
-    "SessionStart":       [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
-    "SessionEnd":         [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
-    "SubagentStart":      [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
-    "SubagentStop":       [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
-    "PreToolUse":         [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
-    "PostToolUse":        [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
-    "PostToolUseFailure": [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}],
-    "Stop":               [{"hooks": [{"type": "command", "command": "~/projects/jmpdesk/bin/hook", "timeout": 2}]}]
+    "SessionStart":       [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
+    "SessionEnd":         [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
+    "SubagentStart":      [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
+    "SubagentStop":       [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
+    "PreToolUse":         [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
+    "PostToolUse":        [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
+    "PostToolUseFailure": [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}],
+    "Stop":               [{"hooks": [{"type": "command", "command": "~/projects/jmpdsk/bin/hook", "timeout": 2}]}]
   },
-  "statusLine": {"type": "command", "command": "~/projects/jmpdesk/bin/statusline"}
+  "statusLine": {"type": "command", "command": "~/projects/jmpdsk/bin/statusline"}
 }
 ```
 
 The hooks report sessions, agents and tool calls. The status line command
 reports the context size and plan usage and prints a short line in the CLI.
-All send the token from `~/.config/jmpdesk/token` and fail silently when
-jmpdesk is not running. A hook gives up after 1 second and never blocks a
+All send the token from `~/.config/jmpdsk/token` and fail silently when
+jmpdsk is not running. A hook gives up after 1 second and never blocks a
 tool call.
 
 ## Using the app
@@ -106,35 +106,35 @@ tool call.
 
 ## Security
 
-jmpdesk shows your transcripts and, with `--remote`, runs Claude with full
+jmpdsk shows your transcripts and, with `--remote`, runs Claude with full
 tool access. Only holders of its token get in.
 
-- **The URL**: `jmpdesk serve` prints
-  `jmpdesk at https://<host>:<port>/?token=<token> certificate SHA-256 <fp>`.
+- **The URL**: `jmpdsk serve` prints
+  `jmpdsk at https://<host>:<port>/?token=<token> certificate SHA-256 <fp>`.
   Open it once per browser; it signs the browser in with a cookie and drops
-  the token from the address bar. `jmpdesk url` prints it again. Keep it
+  the token from the address bar. `jmpdsk url` prints it again. Keep it
   secret.
 - **The fingerprint**: the default certificate is self-signed, so the
   browser warns. Before you accept it, compare its SHA-256 fingerprint (the
   lock icon, certificate details) with the printed one. Equal: it is your
   server.
-- **New token**: `jmpdesk token --new` replaces it and signs out every
-  browser and script at once. Then open the new `jmpdesk url`. Hooks and
+- **New token**: `jmpdsk token --new` replaces it and signs out every
+  browser and script at once. Then open the new `jmpdsk url`. Hooks and
   scripts read the token file each time.
 - **Your own certificate**: `--cert cert.pem --key key.pem`, e.g. from
   `mkcert <host>` (trusted on machines with the mkcert CA) or
   `tailscale cert <machine>.<tailnet>.ts.net` with
   `--public-name <machine>.<tailnet>.ts.net`. Then delete the self-signed
-  `~/.config/jmpdesk/cert.pem` and `key.pem`, so the scripts trust the
+  `~/.config/jmpdsk/cert.pem` and `key.pem`, so the scripts trust the
   system CAs.
-- **Container**: `jmpdesk serve --host 0.0.0.0 --public-name <name>` listens
+- **Container**: `jmpdsk serve --host 0.0.0.0 --public-name <name>` listens
   on all addresses for the exposed port. The public name goes into the URL
   and, when it is first made, the self-signed certificate. To remake it for a
   new name, delete `cert.pem` and `key.pem`.
 - **Plain HTTP**: `--http` only on a loopback `--host` (`--insecure` allows
   it anywhere; the token then crosses the network in the clear).
-- Browsers can only POST from jmpdesk's own pages (the `Origin` check).
-- The files live in `~/.config/jmpdesk/` (`$JMPDESK_CONFIG`), readable by
+- Browsers can only POST from jmpdsk's own pages (the `Origin` check).
+- The files live in `~/.config/jmpdsk/` (`$JMPDSK_CONFIG`), readable by
   you only.
 - Remote mode runs Claude with the permission mode you pick. The default is
   `bypassPermissions`: Claude runs tools without asking.
@@ -247,7 +247,7 @@ After each edit, load the page and look for console errors (no output = OK):
 ```sh
 chromium --headless=new --no-sandbox --disable-gpu --enable-logging=stderr \
   --ignore-certificate-errors --virtual-time-budget=5000 --dump-dom \
-  "https://localhost:8253/camotics-online/docs/plan.html?noreload&token=$(cat ~/.config/jmpdesk/token)" \
+  "https://localhost:8253/camotics-online/docs/plan.html?noreload&token=$(cat ~/.config/jmpdsk/token)" \
   2>&1 >/dev/null | grep CONSOLE
 ```
 
@@ -256,11 +256,11 @@ chromium --headless=new --no-sandbox --disable-gpu --enable-logging=stderr \
 At every step of your work, post one line:
 
 ```sh
-~/projects/jmpdesk/bin/status "<agent name>" "<one line>"
+~/projects/jmpdsk/bin/status "<agent name>" "<one line>"
 ```
 
 The name is your task description. The agents page shows the last 5 lines.
 
 ## Processes
 
-Never kill a process you did not start. That includes the jmpdesk server.
+Never kill a process you did not start. That includes the jmpdsk server.

@@ -3,13 +3,14 @@
 // agent or session id, "timers:<session id>" or "doc:<url>"; null when empty.
 import {reactive, watch} from 'vue'
 
-const KEY = 'jmpdesk-layout'
+const KEY = 'jmpdsk-layout'
 const group = () => ({tabs: [], sel: null, size: 1})
 const fresh = () => ({left: 288, open: {agents: true, docs: true}, hideDone: false,
   groups: [group()], active: 0, next: 1})
 
 function load() {
-  try {return {...fresh(), ...JSON.parse(localStorage.getItem(KEY))}}
+  // Layouts saved under the old name (jmpdesk) carry over
+  try {return {...fresh(), ...JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem('jmpdesk-layout'))}}
   catch {return fresh()}
 }
 

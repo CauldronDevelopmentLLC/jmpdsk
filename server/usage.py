@@ -5,7 +5,7 @@ from .core import DAY, bump, cond, read_json
 
 PROJECTS = os.path.realpath(os.path.expanduser('~/.claude/projects'))
 CREDENTIALS = os.path.expanduser('~/.claude/.credentials.json')
-CACHE = os.path.expanduser('~/.cache/jmpdesk-usage.json')  # survives restarts
+CACHE = os.path.expanduser('~/.cache/jmpdsk-usage.json')  # survives restarts
 usage, windows, tokens = {}, {}, {}  # plan limits; context window by model; token totals
 
 

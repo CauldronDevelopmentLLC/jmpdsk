@@ -9,7 +9,7 @@ import ImageDialog from './components/ImageDialog.vue'
 
 const props = defineProps({item: String})
 connect()
-watchEffect(() => document.title = itemInfo(props.item).title + ' · jmpdesk')
+watchEffect(() => document.title = itemInfo(props.item).title + ' · jmpdsk')
 
 function click(e) {
   const a = e.target.closest('a.ag-img')

@@ -29,7 +29,7 @@ watch(changed, paths => {
   w.location.reload()
 })
 
-// Links in a markdown doc: another workspace doc opens in jmpdesk, #anchors
+// Links in a markdown doc: another workspace doc opens in jmpdsk, #anchors
 // scroll, anything else opens in a new browser tab
 function click(e) {
   const a = e.target.closest('a[href]')

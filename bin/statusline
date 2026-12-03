@@ -1,6 +1,6 @@
 #!/bin/sh
 # Claude Code statusLine command: posts the status JSON (plan usage, context
-# window) to jmpdesk for the agents page, and prints a short status line.
+# window) to jmpdsk for the agents page, and prints a short status line.
 in=$(cat)
 printf '%s' "$in" | "$(dirname "$(readlink -f "$0")")/hook" _statusline --data-binary @- &
 printf '%s' "$in" | python3 -c '

@@ -1,6 +1,6 @@
 '''Remote mode (--remote): drive sessions with the Claude Agent SDK.
 
-One long-lived SDK client per session, from its first turn until jmpdesk
+One long-lived SDK client per session, from its first turn until jmpdsk
 exits or the session is archived, on an asyncio loop in its own thread:
 background agents and timers live in its process, and turns the session
 starts by itself (an agent finished, a timer fired) stream like any other.
@@ -18,7 +18,7 @@ loop = None
 runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: cwd -> CLI server info
 sent = {}  # qid -> transcript size when the message went out
 RECENT = 180  # a session active this recently may be open elsewhere
-QUEUE = os.path.expanduser('~/.cache/jmpdesk/queue.json')
+QUEUE = os.path.expanduser('~/.cache/jmpdsk/queue.json')
 
 
 def enable():

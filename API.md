@@ -1,6 +1,6 @@
-# jmpdesk HTTP API
+# jmpdsk HTTP API
 
-`jmpdesk serve [workspace.json] [--remote] [--port N] [--host H]
+`jmpdsk serve [workspace.json] [--remote] [--port N] [--host H]
 [--public-name N] [--cert F --key F] [--http [--insecure]]` serves one
 workspace over HTTPS on 127.0.0.1 (default port: the workspace's `port`, else
 8253). JSON bodies and responses. `Cache-Control: no-store` everywhere.
@@ -10,33 +10,33 @@ workspace over HTTPS on 127.0.0.1 (default port: the workspace's `port`, else
 Every request needs one of:
 
 - `Authorization: Bearer <token>`: scripts and hooks.
-- The session cookie `jmpdesk-<port>`: browsers. `GET <any path>?token=<token>`
+- The session cookie `jmpdsk-<port>`: browsers. `GET <any path>?token=<token>`
   sets it (`HttpOnly; Secure; SameSite=Strict; Path=/`, 400 days) and answers
   302 to the same URL without `token`.
 
 Else 401 with a short HTML page. A wrong `?token=` is a 401 even with a valid
 cookie. The cookie is an HMAC of the token with a server secret: a new token
-(`jmpdesk token --new`) ends every session, also on a running server, and
+(`jmpdsk token --new`) ends every session, also on a running server, and
 ends open SSE streams. A POST with the cookie also needs `Origin` (else
 `Referer`) to be the server's own origin (`https://<Host>`), else 403.
 Bearer requests need no `Origin`.
 
-Files in `$JMPDESK_CONFIG`, else `~/.config/jmpdesk/` (0700, files 0600):
+Files in `$JMPDSK_CONFIG`, else `~/.config/jmpdsk/` (0700, files 0600):
 `token`, `secret`, and the self-signed `cert.pem`, `key.pem` (made once with
 `openssl`: EC P-256, 10 years, SAN: the public name, `localhost`,
 `127.0.0.1`, the `--host` IP). `--cert`/`--key` use other files instead. TLS
 1.2 or later. `--http`: plain HTTP, only on a loopback `--host` unless
 `--insecure`; the cookie then has no `Secure`.
 
-- `jmpdesk serve` prints `jmpdesk at https://<name>:<port>/?token=<token>
+- `jmpdsk serve` prints `jmpdsk at https://<name>:<port>/?token=<token>
   certificate SHA-256 <fingerprint>`. `<name>`: `--public-name`, else
   `localhost` for a loopback `--host`, else the host name.
-- `jmpdesk url [same options]` prints that line without starting.
-- `jmpdesk token [--new]` prints the token; `--new` replaces it.
+- `jmpdsk url [same options]` prints that line without starting.
+- `jmpdsk token [--new]` prints the token; `--new` replaces it.
 
 ## Workspace
 
-Default file `~/projects/jmpdesk.json`; paths are relative to `projects`:
+Default file `~/projects/jmpdsk.json`; paths are relative to `projects`:
 
 ```json
 {"title": "CAMotics", "projects": "~/projects",
@@ -94,7 +94,7 @@ Claude Code hooks (`bin/hook`) POST to `/_hook` (all events), the
 statusLine command (`bin/statusline`) POSTs to `/_statusline`,
 `bin/status "<name>" "<line>"` POSTs `name`, `line` (form encoded) to
 `/_status`. Each answers an empty 200. All three send the token as a bearer
-token to `$JMPDESK_URL`, else `https://localhost:$JMPDESK_PORT` (8253), and
+token to `$JMPDSK_URL`, else `https://localhost:$JMPDSK_PORT` (8253), and
 trust the self-signed `cert.pem` if there is one.
 
 ### GET /_agents
@@ -153,9 +153,9 @@ An image file under the projects folder or `/tmp/claude-<uid>/`.
 ## Remote mode (`--remote`)
 
 The server drives Claude Code sessions through the Claude Agent SDK
-(`.venv`; `bin/jmpdesk` re-runs itself under that Python). One long-lived
+(`.venv`; `bin/jmpdsk` re-runs itself under that Python). One long-lived
 SDK client (one `claude` process) per session: the first turn starts it and
-it stays until jmpdesk exits or the session is archived. Each new prompt goes
+it stays until jmpdsk exits or the session is archived. Each new prompt goes
 to it. Background agents and timers live in that process, so their
 completions and timer fires start turns by themselves; those stream like any
 other turn. At most one turn per session runs at a time. Without
@@ -228,7 +228,7 @@ slash command: its `<command-name>`) is in the transcript, and leaves the
 queue when its turn ends. A message still `sending` when its turn ends, or
 whose send raised, is `failed` with `error`; it holds the messages behind it
 until it is retried or cancelled. The queue is kept in
-`~/.cache/jmpdesk/queue.json`; on start, every message not in the transcript
+`~/.cache/jmpdsk/queue.json`; on start, every message not in the transcript
 is `queued` again and sent.
 
 ### POST

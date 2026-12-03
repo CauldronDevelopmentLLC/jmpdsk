@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-'''jmpdesk serve|url|token ...: see jmpdesk --help'''
+'''jmpdsk serve|url|token ...: see jmpdsk --help'''
 import os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))

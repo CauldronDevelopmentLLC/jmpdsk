@@ -13,7 +13,7 @@ const info = t => t.item ? itemInfo(t.item) : {icon: 'add', title: 'New tab'}
 
 // Drag tabs within and between groups.  While dragging, docs' iframes ignore
 // the pointer so they don't swallow the drop.
-const DND = 'application/x-jmpdesk-tab'
+const DND = 'application/x-jmpdsk-tab'
 const over = ref(null)  // tab id, or 'end', under the pointer
 function dragStart(e, t) {
   e.dataTransfer.setData(DND, JSON.stringify({gi: props.gi, id: t.id}))
