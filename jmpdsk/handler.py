@@ -86,7 +86,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if not auth.check(self): return
     url = urlparse(self.path)
     q = parse_qs(url.query)
-    if url.path == '/_events': return self.events('agents' in url.query)
+    if url.path == '/_events': return self.events('agents' in url.query, 'open' in url.query)
     if url.path == '/_workspace': return self.send_json(workspace.workspace_json)
     if url.path == '/_docs': return self.send_json(workspace.docs())
     if url.path == '/_agents':
@@ -220,9 +220,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         time.sleep(pause)
     except (BrokenPipeError, ConnectionResetError): pass
 
-  def events(self, with_agents):
-    'Changed file URLs (unnamed), "workspace", and with agents "agents" and "artifacts".'
-    kinds = ('files', 'workspace') + (('agents', 'artifacts') if with_agents else ())
+  def events(self, with_agents, with_open = False):
+    '''Changed file URLs (unnamed), "workspace", with agents "agents" and
+    "artifacts", with open an "open" per artifact to show (an app window).'''
+    kinds = ('files', 'workspace') + (('agents', 'artifacts') if with_agents else ()) + \
+      (('open',) if with_open else ())
     with cond: seen = {k: versions[k] for k in kinds}
     def step():
       new = lambda: [k for k in kinds if versions[k] != seen[k]]
@@ -230,13 +232,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         cond.wait_for(new, timeout = 15)
         msg, ks = b'', new()
         for k in ks:
-          seen[k] = versions[k]
-          if k == 'files': msg += b'data: ' + workspace.changed_urls.encode() + b'\n\n'
+          old, seen[k] = seen[k], versions[k]
+          if k == 'open': msg += b''.join(b'event: open\ndata: ' + json.dumps('artifact:' + i).encode() +
+            b'\n\n' for n, i in artifacts.opened if n > old)
+          elif k == 'files': msg += b'data: ' + workspace.changed_urls.encode() + b'\n\n'
           elif k == 'workspace': msg += b'event: workspace\ndata: ' + workspace.workspace_json.encode() + b'\n\n'
           elif k == 'artifacts': msg += b'event: artifacts\ndata: ' + json.dumps(artifacts.listing()).encode() + b'\n\n'
           else: msg += b'event: agents\ndata: ' + modules.agents_json().encode() + b'\n\n'
       return msg, 0.3 if 'agents' in ks else 0  # coalesce bursts of hook events
-    self.stream(step)
+    if not with_open: return self.stream(step)
+    with cond: artifacts.windows[0] += 1
+    try: self.stream(step)
+    finally:
+      with cond: artifacts.windows[0] -= 1
 
   def remote_events(self):
     'The remote turn state whenever it changes; the first on connect.'

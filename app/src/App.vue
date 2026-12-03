@@ -11,7 +11,7 @@ import Grip from './components/Grip.vue'
 import AppDialog from './components/AppDialog.vue'
 import ImageDialog from './components/ImageDialog.vue'
 
-connect()
+connect(true)
 notifyWaiting(openItem)
 watchEffect(() => document.title = pageTitle(workspace.value.title || 'jmpdsk'))
 const groups = ref()

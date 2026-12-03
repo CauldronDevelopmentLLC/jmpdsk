@@ -21,14 +21,17 @@ running dev server. It shows under your session in the Agents tree and
 opens in a tab.
 
 ```sh
-J=~/projects/jmpdsk/bin/jmpdsk
-$J artifact add <file or folder> [--title T]
-$J artifact proxy <name> <port> [--title T] [--path /base]
-$J artifact list
-$J artifact remove <id>
+jmpdsk artifact add <file or folder> [--title T] [--open]
+jmpdsk artifact proxy <name> <port> [--title T] [--path /base] [--open]
+jmpdsk artifact open <id>
+jmpdsk artifact list
+jmpdsk artifact remove <id>
 ```
 
 - `add` and `proxy` print the id and the URL, `/_a/<id>/`.
+- `open` (or `--open`) shows the artifact in the rightmost pane of each open
+  jmpdsk window. Use it when a result is ready for the owner to review, not
+  on every edit.
 - `add` registers the path; it does not copy it. Edits show at once and an
   open tab reloads. A folder serves its `index.html`, else a file list. A
   `.md` file renders like a doc. The same path again updates the title.

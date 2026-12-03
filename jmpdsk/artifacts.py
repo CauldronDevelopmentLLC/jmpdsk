@@ -5,11 +5,13 @@ import argparse, json, os, re, sys, time, urllib.error
 from itertools import chain, count
 from urllib.parse import unquote
 from . import auth, client
-from .core import bump, cond, read_json, walk
+from .core import bump, cond, read_json, versions, walk
 
 FILE = 'artifacts.json'
 NAME = re.compile(r'[a-z0-9][a-z0-9_.-]{0,63}$')
 items = {}  # id -> {id, session, title, kind: file|dir|proxy, created, path, port?}
+opened = []  # (open version, id) of recent open requests, for the app windows' streams
+windows = [0]  # app windows listening for them
 
 
 def load(): items.update((a['id'], a) for a in read_json(os.path.join(auth.DIR, FILE)) or [])
@@ -62,7 +64,16 @@ def remove(i):
   return 200, {}
 
 
-POST = dict(add = add, proxy = proxy)
+def show(q):
+  "Ask every app window to show artifact q['id'] in its rightmost pane; how many listen."
+  with cond:
+    if q['id'] not in items: return 404, dict(error = 'no artifact ' + q['id'])
+    bump('open')
+    opened[:] = (opened + [(versions['open'], q['id'])])[-20:]
+    return 200, dict(windows = windows[0])
+
+
+POST = dict(add = add, proxy = proxy, open = show)
 
 
 def find(path):
@@ -130,6 +141,8 @@ def cli(args):
     s.add_argument('--title', help = 'shown in the app; default: the file name, or name')
     s.add_argument('--session', default = os.environ.get('CLAUDE_CODE_SESSION_ID') or 'unassigned',
       help = 'Claude session id; default: $CLAUDE_CODE_SESSION_ID, else "unassigned"')
+    s.add_argument('--open', action = 'store_true', help = 'then show it in the app, as open does')
+  sub.add_parser('open', help = "show one in the app windows' rightmost pane").add_argument('id')
   sub.add_parser('list', help = 'id, kind, session, title and target of each')
   sub.add_parser('remove', help = 'unregister one; its files stay').add_argument('id')
   o = p.parse_args(args)
@@ -139,9 +152,16 @@ def cli(args):
       target = f'127.0.0.1:{a["port"]}{a["path"]}' if a['kind'] == 'proxy' else a['path']
       print('\t'.join((a['id'], a['kind'], a['session'], a['title'], target)))
   elif o.cmd == 'remove': call('DELETE', '/_artifacts/' + o.id)
+  elif o.cmd == 'open': show_cli(o.id)
   else:
     q = dict(title = o.title, session = o.session)
     q.update(dict(path = os.path.abspath(o.path)) if o.cmd == 'add' else
       dict(name = o.name, port = o.port, path = o.path))
     base, a = call('POST', '/_artifacts/' + o.cmd, q)
     print(a['id'], base + a['url'])
+    if o.open: show_cli(a['id'])
+
+
+def show_cli(i):
+  n = call('POST', '/_artifacts/open', dict(id = i))[1]['windows']
+  print(f'shown in {n} app window' + 's' * (n != 1) if n else 'no app window is open', file = sys.stderr)

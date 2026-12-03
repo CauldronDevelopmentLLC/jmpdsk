@@ -88,6 +88,8 @@ included (`/myproject/docs/engine/x.html`), sorted by URL.
   retitled, or the workspace file changes.
 - `agents` (only with `?agents`): the `/_agents` body on every change.
 - `artifacts` (only with `?agents`): the `/_artifacts` body on every change.
+- `open` (only with `?agents&open`, the app's main window): `"artifact:<id>"`
+  for each `POST /_artifacts/open`; the app shows it in its rightmost pane.
 - `: ping` every 15 s. No event on connect: fetch the GETs first.
 
 The injected script stores its EventSource in `window.DOCS_EVENTS`.
@@ -243,6 +245,8 @@ same auth as everything else; no `--remote` needed.
 - `POST /_artifacts/proxy` `{name, port, path?, title?, session?}` → the
   artifact. `name` is its id: `[a-z0-9][a-z0-9_.-]*`, up to 64. The same
   name again replaces a proxy; 409 when a file or folder has it.
+- `POST /_artifacts/open` `{id}` → `{windows}`: sends `open` to the app
+  windows; `windows` counts them. 404 when unknown.
 - `DELETE /_artifacts/<id>` → `{}`. 404 when unknown. The files stay.
 - `/_a/<id>/...`: a file artifact at `/_a/<id>/` and `/_a/<id>/<file
   name>`; a folder's files, a folder URL serving its `index.html` (or

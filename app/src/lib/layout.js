@@ -46,14 +46,16 @@ export function moveTab(fromGi, id, toGi, beforeId = null) {
   select(toGi, t)
 }
 
-// Focus the tab showing item, else load it into the active group's tab; when
-// that one is locked, into the group's next unlocked tab, else a new tab
-export function openItem(item) {
+// Focus the tab showing item, else load it into group gi's tab (the active
+// group; -1: the rightmost); when that one is locked, into the group's next
+// unlocked tab, else a new tab
+export function openItem(item, gi = layout.active) {
   for (const [gi, g] of layout.groups.entries()) {
     const t = g.tabs.find(t => t.item === item)
     if (t) return select(gi, t)
   }
-  const gi = Math.min(layout.active, layout.groups.length - 1), g = layout.groups[gi]
+  gi = gi < 0 ? layout.groups.length - 1 : Math.min(gi, layout.groups.length - 1)
+  const g = layout.groups[gi]
   const i = Math.max(g.tabs.indexOf(selTab(g)), 0)
   const t = [...g.tabs.slice(i), ...g.tabs.slice(0, i)].find(t => !t.locked)
   if (!t) return addTab(gi, item)

@@ -1,6 +1,7 @@
 // Server state: agents and docs pushed over SSE, remote turn state, a clock
 import {computed, reactive, ref, shallowRef, watch} from 'vue'
 import {ago, summary} from './format.js'
+import {openItem} from './layout.js'
 
 export const state = shallowRef({sessions: [], archived: [], status: {}, modules: []})
 export const runs = shallowRef({})        // remote turn state by session id
@@ -127,8 +128,10 @@ function onAgents(s) {
 
 const onWorkspace = w => workspace.value = w
 
-export function connect() {
-  const es = new EventSource('/_events?agents')
+// main: the whole app, which shows the artifacts agents open (not a solo view)
+export function connect(main = false) {
+  const es = new EventSource('/_events?agents' + (main ? '&open' : ''))
+  if (main) es.addEventListener('open', e => openItem(JSON.parse(e.data), -1))
   es.addEventListener('agents', e => onAgents(JSON.parse(e.data)))
   es.addEventListener('workspace', e => onWorkspace(JSON.parse(e.data)))
   es.addEventListener('artifacts', e => artifacts.value = JSON.parse(e.data))
