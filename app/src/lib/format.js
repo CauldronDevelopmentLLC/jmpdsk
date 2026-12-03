@@ -85,7 +85,8 @@ export const inline = t => esc(t)
   .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) =>
     /^(https?:|\/|#|[\w.-]+(\/|$))/.test(u) ? `<a href="${u}" target="_blank">${t}</a>` : m)
 
-export function markdown(text) {
+// headings: real <h1>–<h6> (documents) instead of bold lines (chat)
+export function markdown(text, headings = false) {
   const out = [], lines = text.split('\n')
   const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim()))
   for (let i = 0; i < lines.length;) {
@@ -95,7 +96,10 @@ export function markdown(text) {
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i])
       out.push(`<pre>${esc(code.join('\n'))}</pre>`); i++
     } else if (/^#{1,6}\s/.test(l)) {
-      out.push(`<p class="ag-h">${inline(l.replace(/^#+\s*/, ''))}</p>`); i++
+      const n = l.match(/^#+/)[0].length, t = inline(l.replace(/^#+\s*/, ''))
+      // GitHub-style ids, so #anchors in links work
+      const id = l.replace(/^#+\s*/, '').toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-')
+      out.push(headings ? `<h${n} id="${esc(id)}">${t}</h${n}>` : `<p class="ag-h">${t}</p>`); i++
     } else if (/^\s*\|/.test(l) && /^\s*\|?\s*:?-+/.test(lines[i + 1] || '')) {
       const head = cells(l), body = []
       for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) body.push(cells(lines[i]))
@@ -118,14 +122,14 @@ export function markdown(text) {
     } else if (/^>\s?/.test(l)) {
       const q = []
       for (; i < lines.length && /^>\s?/.test(lines[i]); i++) q.push(lines[i].replace(/^>\s?/, ''))
-      out.push(`<blockquote>${markdown(q.join('\n'))}</blockquote>`)
+      out.push(`<blockquote>${markdown(q.join('\n'), headings)}</blockquote>`)
     } else if (!l.trim()) i++
     else {
       const p = []
       for (; i < lines.length && lines[i].trim() &&
           !/^(\s*```|#{1,6}\s|\s*\||\s*([-*]|\d+\.)\s|>)/.test(lines[i]); i++)
         p.push(inline(lines[i]))
-      out.push(`<p>${p.join('<br>')}</p>`)
+      out.push(`<p>${p.join(headings ? ' ' : '<br>')}</p>`)  // docs: source line breaks are soft
     }
   }
   return out.join('')

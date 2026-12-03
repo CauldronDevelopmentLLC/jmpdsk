@@ -7,6 +7,7 @@ body.dragging { cursor: col-resize; user-select: none; }
 body.dragging iframe { pointer-events: none; }
 
 .ic { display: inline-grid; place-items: center; }
+.ic svg { width: 16px; height: 16px; }
 .ag-icon { display: inline-grid; place-items: center; padding: 3px; border: 0; border-radius: 4px;
   background: none; color: var(--w-muted); cursor: pointer; font: inherit; }
 .ag-icon:hover { color: var(--w-ink); background: color-mix(in srgb, currentColor 12%, transparent); }
@@ -33,13 +34,20 @@ select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
 /* Transcript */
 .ag-msg { white-space: pre-wrap; margin: 6px 0; }
 .ag-msg.user { border-left: 3px solid var(--w-app); padding-left: 8px; }
-.ag-msg.assistant { white-space: normal; }
-.ag-msg.assistant p { margin: .35rem 0; }
-.ag-msg.assistant .ag-h { font-weight: 700; }
-.ag-msg.assistant ul, .ag-msg.assistant ol { margin: .25rem 0; padding-left: 1.4rem; }
-.ag-msg.assistant code { font-size: .85em; padding: 0 3px; border-radius: 3px; background: var(--w-surface); }
-.ag-msg.assistant pre { margin: .35rem 0; }
-.ag-msg.assistant blockquote { margin: .35rem 0; padding-left: .75rem; border-left: 3px solid var(--w-rule); }
+/* Readable log: each of your messages starts a turn after a rule; replies to
+   you are cards that stand out from the tool rows around them */
+.ag-msg.user { position: relative; margin-top: 26px; }
+.ag-msg.user::before { content: ""; position: absolute; left: -3px; right: 0; top: -13px;
+  border-top: 1px solid var(--w-rule); }
+.ag-msg.assistant { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--w-rule);
+  border-radius: 6px; background: var(--w-surface); line-height: 1.5; }
+.ag-msg.assistant, .ag-out { white-space: normal; }
+.ag-msg.assistant p, .ag-out p { margin: .35rem 0; }
+.ag-msg.assistant .ag-h, .ag-out .ag-h { font-weight: 700; }
+.ag-msg.assistant ul, .ag-msg.assistant ol, .ag-out ul, .ag-out ol { margin: .25rem 0; padding-left: 1.4rem; }
+.ag-msg.assistant code, .ag-out code { font-size: .85em; padding: 0 3px; border-radius: 3px; background: var(--w-sunk); }
+.ag-msg.assistant pre, .ag-out pre { margin: .35rem 0; }
+.ag-msg.assistant blockquote, .ag-out blockquote { margin: .35rem 0; padding-left: .75rem; border-left: 3px solid var(--w-rule); }
 .ag-md-t { border-collapse: collapse; margin: .35rem 0; font-size: .82rem; }
 .ag-md-t th, .ag-md-t td { border: 1px solid var(--w-rule); padding: 2px 6px; text-align: left; vertical-align: top; }
 .ag-tx details { margin: 2px 0; }
@@ -89,3 +97,6 @@ select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
   width: min(90vw, 34rem); }
 .ag-form p { margin: 0; }
 .ag-form label { display: flex; flex-direction: column; gap: 3px; font-size: .82rem; color: var(--w-muted); }
+
+.ag-out { margin: 4px 0 0; padding: 4px 8px; border-radius: 4px; background: var(--w-surface); }
+.ag-cmd summary { cursor: pointer; font-family: ui-monospace, monospace; font-size: .85rem; }

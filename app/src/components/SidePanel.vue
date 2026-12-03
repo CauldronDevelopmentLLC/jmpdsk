@@ -1,9 +1,9 @@
-<!-- The left tree: Agents (sessions with their agents and timers, archived
-     sessions) and Docs (by project) -->
+<!-- The left panel: an icon rail switches between Agents (sessions with their
+     agents and timers, archived sessions) and Docs (by project) -->
 <script setup>
 import {computed} from 'vue'
 import {state, nodes, workspace, post} from '../lib/store.js'
-import {layout, openItem, selTab, toggle} from '../lib/layout.js'
+import {layout, openItem, popOut, selTab, toggle} from '../lib/layout.js'
 import {openDialog, confirm, fail} from '../lib/dialog.js'
 import TreeHead from './TreeHead.vue'
 import AgentRow from './AgentRow.vue'
@@ -27,6 +27,7 @@ const archived = computed(() => (state.value.archived || []).map(a => nodes.valu
   .sort((a, b) => b.last - a.last))
 
 const rm = computed(() => state.value.remote)
+const pane = computed(() => layout.pane || 'agents')  // which list the icon rail shows
 const projectOpen = p => layout.open['p:' + p.path] !== false
 const toggleProject = p => layout.open['p:' + p.path] = !projectOpen(p)
 
@@ -48,11 +49,20 @@ async function newSession() {
 
 <template>
   <nav class="tree" :class="{rm}">
-    <TreeHead top label="Agents" :open="layout.open.agents" @toggle="toggle('agents')">
-      <button v-if="rm" class="ag-icon" title="New session" @click="newSession"><Icon n="add"/></button>
-      <label class="hide"><input v-model="layout.hideDone" type="checkbox"> Hide finished</label>
-    </TreeHead>
-    <template v-if="layout.open.agents">
+    <div class="rail">
+      <button :class="{on: pane === 'agents'}" title="Agents" @click="layout.pane = 'agents'">
+        <Icon n="agent"/></button>
+      <button :class="{on: pane === 'docs'}" title="Docs" @click="layout.pane = 'docs'">
+        <Icon n="docs"/></button>
+    </div>
+    <div class="pane-head">
+      <span>{{ pane === 'agents' ? 'Agents' : 'Docs' }}</span>
+      <span class="tools" v-if="pane === 'agents'">
+        <label class="hide"><input v-model="layout.hideDone" type="checkbox"> Hide finished</label>
+        <button v-if="rm" class="ag-icon" title="New session" @click="newSession"><Icon n="add"/></button>
+      </span>
+    </div>
+    <template v-if="pane === 'agents'">
       <template v-for="s in sessions" :key="s.x.id">
         <AgentRow :x="s.x" :sel="s.x.id === sel" @open="openItem" @act="act"/>
         <AgentRow v-for="k in s.kids" :key="k.id" :x="k" :sel="k.id === sel" @open="openItem"/>
@@ -67,13 +77,13 @@ async function newSession() {
       </template>
     </template>
 
-    <TreeHead top label="Docs" :open="layout.open.docs" @toggle="toggle('docs')"/>
-    <template v-if="layout.open.docs">
+    <template v-if="pane === 'docs'">
       <template v-for="p in workspace.docs" :key="p.path">
         <TreeHead :label="p.project" :title="p.path" :open="projectOpen(p)" @toggle="toggleProject(p)"/>
         <template v-if="projectOpen(p)">
           <div v-for="d in p.docs" :key="d.url" class="doc" :class="{sel: 'doc:' + d.url === sel}"
-            :title="d.url" @click="openItem('doc:' + d.url)"><Icon n="doc"/><span>{{ d.title }}</span></div>
+            :title="d.url" @click="e => e.ctrlKey || e.metaKey ? popOut('doc:' + d.url) : openItem('doc:' + d.url)"
+            @auxclick.middle="popOut('doc:' + d.url)"><Icon :n="d.url.endsWith('.md') ? 'md' : 'doc'"/><span>{{ d.title }}</span></div>
         </template>
       </template>
       <p v-if="!workspace.docs.length" class="ag-mut none">No docs.</p>
@@ -82,10 +92,18 @@ async function newSession() {
 </template>
 
 <style scoped>
-.tree { box-sizing: border-box; overflow: auto; min-height: 0; padding: .25rem .5rem 1rem; font-size: .88rem; }
+.tree { box-sizing: border-box; overflow: auto; min-height: 0; padding: 0 .5rem 1rem; font-size: .88rem; }
+.rail { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; align-items: center;
+  margin: 0 -.5rem; padding: 6px .5rem; background: var(--w-surface); }
+.rail > button { display: grid; place-items: center; width: 32px; height: 28px; border: 0; border-radius: 5px;
+  background: none; color: var(--w-muted); cursor: pointer; }
+.rail > button:hover { color: var(--w-ink); background: color-mix(in srgb, currentColor 8%, transparent); }
+.rail > button.on { color: var(--w-ink); background: color-mix(in srgb, var(--w-saas) 18%, transparent); }
+.pane-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 6px; font-weight: 700; font-size: .95rem; }
+.pane-head .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; font-weight: 400; }
 .hide { display: flex; gap: 4px; align-items: center; font-size: .8rem; color: var(--w-muted); cursor: pointer; }
 .none { margin: .25rem 1.4rem; }
-.doc { display: flex; gap: 6px; align-items: center; padding: 3px 6px 3px 1.4rem; border-radius: 4px;
+.doc { display: flex; gap: 6px; align-items: center; padding: 3px 6px 3px 1.6rem; border-radius: 4px;
   cursor: pointer; }
 .doc .ic { color: var(--w-muted); flex: none; }
 .doc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

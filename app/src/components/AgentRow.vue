@@ -1,5 +1,6 @@
 <!-- One tree row: a session, an agent, a session's timers or an archived session -->
 <script setup>
+import {popOut} from '../lib/layout.js'
 import {computed} from 'vue'
 import {state, now, hasAsk, ctxPct, lastAction, busyText} from '../lib/store.js'
 import {ago, kTok} from '../lib/format.js'
@@ -17,7 +18,8 @@ const age = computed(() => (now.value, props.x.busy ? '⏳ ' + ago(props.x.busy)
 
 <template>
   <div class="row" :class="[x.kind, {sel, dim: ['finished', 'ended', 'stopped'].includes(x.st)}]"
-      :title="tip" @click="emit('open', x.id)">
+      :title="tip" @click="e => e.ctrlKey || e.metaKey ? popOut(x.id) : emit('open', x.id)"
+      @auxclick.middle="popOut(x.id)">
     <span class="name"><span v-if="hasAsk(x.id)" class="ag-qm" title="Waiting for an answer">?</span>
       <Icon v-if="x.kind === 'timers'" n="timer"/><span class="txt">{{ x.desc }}</span></span>
     <span v-if="x.st" class="pg-pill" :data-s="x.st">{{ x.st }}</span><span v-else></span>
@@ -35,11 +37,11 @@ const age = computed(() => (now.value, props.x.busy ? '⏳ ' + ago(props.x.busy)
 
 <style scoped>
 .row { display: grid; grid-template-columns: 1fr auto 3.2rem; gap: 2px 8px; align-items: center;
-  padding: 3px 6px 3px 1.4rem; border-radius: 4px; cursor: pointer; }
+  padding: 3px 6px 3px .6rem; border-radius: 4px; cursor: pointer; }
 .tree.rm .row { grid-template-columns: 1fr auto 3.2rem 1.4rem; }
 .row:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
 .row.sel { background: color-mix(in srgb, var(--w-saas) 18%, transparent); }
-.row.agent, .row.timers { padding-left: 2.6rem; }
+.row.agent, .row.timers, .row.archived { padding-left: 1.8rem; }
 .row.dim { opacity: .7; }
 .name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

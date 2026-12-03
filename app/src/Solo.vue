@@ -1,0 +1,28 @@
+<!-- One item alone in its browser tab (/#view=<item>): no tree, no tabs -->
+<script setup>
+import {watchEffect} from 'vue'
+import {connect, itemInfo} from './lib/store.js'
+import {openDialog} from './lib/dialog.js'
+import TabView from './components/TabView.vue'
+import AppDialog from './components/AppDialog.vue'
+import ImageDialog from './components/ImageDialog.vue'
+
+const props = defineProps({item: String})
+connect()
+watchEffect(() => document.title = itemInfo(props.item).title + ' · jmpdesk')
+
+function click(e) {
+  const a = e.target.closest('a.ag-img')
+  if (!a) return
+  e.preventDefault()
+  openDialog(ImageDialog, {src: a.href})
+}
+</script>
+
+<template>
+  <div class="solo" @click="click"><TabView :item="item"/><AppDialog/></div>
+</template>
+
+<style scoped>
+.solo { position: fixed; inset: 0; }
+</style>

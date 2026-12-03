@@ -35,15 +35,27 @@ export function closeTab(gi, t) {
   if (g.sel === t.id) g.sel = g.tabs[Math.min(i, g.tabs.length - 1)]?.id ?? null
 }
 
-// Focus the tab showing item, else load it into the active group's tab,
-// or into a new tab when that one is locked
+// Move a tab to group toGi, before tab beforeId (else at the end)
+export function moveTab(fromGi, id, toGi, beforeId = null) {
+  const from = layout.groups[fromGi], t = from.tabs.find(t => t.id === id)
+  if (!t || id === beforeId) return
+  closeTab(fromGi, t)
+  const to = layout.groups[toGi], i = to.tabs.findIndex(t => t.id === beforeId)
+  to.tabs.splice(i < 0 ? to.tabs.length : i, 0, t)
+  select(toGi, t)
+}
+
+// Focus the tab showing item, else load it into the active group's tab; when
+// that one is locked, into the group's next unlocked tab, else a new tab
 export function openItem(item) {
   for (const [gi, g] of layout.groups.entries()) {
     const t = g.tabs.find(t => t.item === item)
     if (t) return select(gi, t)
   }
-  const gi = Math.min(layout.active, layout.groups.length - 1), t = selTab(layout.groups[gi])
-  if (!t || t.locked) return addTab(gi, item)
+  const gi = Math.min(layout.active, layout.groups.length - 1), g = layout.groups[gi]
+  const i = Math.max(g.tabs.indexOf(selTab(g)), 0)
+  const t = [...g.tabs.slice(i), ...g.tabs.slice(0, i)].find(t => !t.locked)
+  if (!t) return addTab(gi, item)
   t.item = item
   select(gi, t)
 }
@@ -59,3 +71,6 @@ export function setGroups(n) {
 }
 
 export const toggle = key => layout.open[key] = !layout.open[key]
+
+// Show an item alone in a new browser tab
+export const popOut = item => window.open('/#view=' + encodeURIComponent(item), '_blank')

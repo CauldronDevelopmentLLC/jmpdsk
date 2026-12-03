@@ -72,7 +72,8 @@ onMounted(pull)
   <div ref="box" class="ag-tx">
     <template v-for="(e, i) in entries" :key="i">
       <div v-if="e.html" class="ag-msg assistant" v-html="e.html"></div>
-      <div v-else-if="e.k === 'msg'" class="ag-msg" :class="e.cls">{{ e.text }}<Pre v-if="e.out" :text="e.out"/></div>
+      <div v-else-if="e.k === 'msg'" class="ag-msg" :class="e.cls"><template v-if="e.out"><details class="ag-cmd"><summary>{{ e.text || 'Command output' }}</summary>
+        <div class="ag-out" v-html="e.out"/></details></template><template v-else>{{ e.text }}</template></div>
       <ToolEntry v-else :e="e"/>
     </template>
     <QueuedMsg v-for="m in sending" :key="m.qid" :id="x.id" :m="m"/>

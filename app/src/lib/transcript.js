@@ -27,8 +27,15 @@ export function addRecord(L, r) {
     // A slash command the user ran, and its output
     const cmd = text.match(/<command-name>([^<]*)<\/command-name>/)
     const out = text.match(/<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/)
-    if (cls === 'user' && (cmd || out)) return L.entries.push({k: 'msg', cls,
-      text: cmd ? [cmd[1], text.match(/<command-args>([^<]*)</)?.[1]].filter(Boolean).join(' ') : '', out: out?.[1].trim()})
+    // Output arrives as its own record: fold it into the command just before
+    const last = L.entries.at(-1)
+    if (cls === 'user' && out && !cmd && last?.cmd && !last.out) {
+      last.out = markdown(out[1].trim())
+      return
+    }
+    if (cls === 'user' && (cmd || out)) return L.entries.push(reactive({k: 'msg', cls, cmd: !!cmd,
+      text: cmd ? [cmd[1], text.match(/<command-args>([^<]*)</)?.[1]].filter(Boolean).join(' ') : '',
+      out: out && markdown(out[1].trim())}))  // e.g. /context prints markdown
     if (cls === 'user' && text.startsWith('<')) return
     L.entries.push(cls === 'assistant' ? {k: 'msg', cls, html: markdown(text)} : {k: 'msg', cls, text})
   }
