@@ -5,6 +5,7 @@
 //   <div data-decisions="/camotics-online/docs/cam-design.html"></div>  the doc's
 //                                          decisions: open, then settled
 //   <div data-decisions-all></div>         open decisions of every doc
+//   <nav data-toc></nav>                   contents, first in <body>
 // The chart picks its form from the project's data:
 //   columns or parts  a grid: one row per item, one column per track
 //   lanes             swimlanes: items placed by lane and col, with edges
@@ -356,6 +357,129 @@
     if (g && (e.key === 'Enter' || e.key === ' ')) {e.preventDefault(); go(g)}
   })
 
+  const ready = f => document.readyState === 'loading' ?
+    addEventListener('DOMContentLoaded', f) : f()
+
+
+  // Contents: the page's h2 headings, each with its h3s in a group that opens
+  // while the reader is in it.  The nav's own children (e.g. filters) stay
+  // above the list.  Headings in [data-toc-skip] are left out.  A hamburger at
+  // the top left toggles it.  When WIDE it docks beside the page, else it
+  // overlays the page and a link, Escape or a click outside closes it.  The
+  // reader's choice is kept per browser, apart for wide and narrow.
+  const WIDE = matchMedia('(min-width: 1100px)')  // as in widgets.css
+  const store = (k, v) => {  // localStorage, if the frame allows it
+    try {return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v)} catch {}
+  }
+
+  function toc(nav) {
+    const root = document.documentElement, btn = document.createElement('button')
+    btn.type = 'button'; btn.className = 'toc-btn'; btn.innerHTML = '<i></i><i></i><i></i>'
+    nav.id ||= 'toc'
+    btn.setAttribute('aria-controls', nav.id)
+    btn.setAttribute('aria-label', 'Contents'); nav.setAttribute('aria-label', 'Contents')
+    nav.before(btn)
+
+    const key = () => 'toc:' + (WIDE.matches ? 'wide' : 'narrow')
+    const isOpen = () => root.classList.contains('toc-open')
+    const set = (open, user) => {
+      root.classList.toggle('toc-open', open)
+      btn.setAttribute('aria-expanded', open)
+      if (user) {nav.classList.add('toc-anim'); store(key(), open ? 'open' : 'closed')}
+    }
+    const init = () => {const s = store(key()); set(s ? s === 'open' : WIDE.matches)}
+    init()
+    WIDE.addEventListener('change', init)
+    btn.addEventListener('click', () => set(!isOpen(), true))
+    const close = () => {if (!WIDE.matches && isOpen()) set(false, true)}
+    nav.addEventListener('click', e => e.target.closest('a') && close())
+    addEventListener('click', e => nav.contains(e.target) || btn.contains(e.target) || close())
+    addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !WIDE.matches && isOpen()) {close(); btn.focus()}
+    })
+
+    ready(() => {
+      const list = document.createElement('ul')
+      list.className = 'toc-list'
+      nav.append(list)
+      const ids = new Set([...document.querySelectorAll('[id]')].map(e => e.id))
+      const idOf = (el, text) => {
+        if (el.id) return el.id
+        const base = text.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'section'
+        let id = base, n = 2
+        while (ids.has(id)) id = base + '-' + n++
+        ids.add(id)
+        return el.id = id
+      }
+
+      // targets: [element, link, its h2's li] in document order
+      const targets = [], groups = []
+      let group
+      for (const h of document.querySelectorAll('h2, h3')) {
+        const h2 = h.tagName === 'H2'
+        if (nav.contains(h) || h.closest('[data-toc-skip], .dc-h') || !(h2 || group)) continue
+        const text = h.textContent.trim(), li = document.createElement('li')
+        const a = document.createElement('a')
+        // An h2 links to its section, if the section has an id
+        const sec = h2 && !h.id ? h.closest('section[id]') : null
+        const t = sec?.querySelector('h2') === h ? sec : h
+        a.href = '#' + idOf(t, text); a.textContent = text
+        if (h2) {
+          group = li; groups.push(li)
+          li.innerHTML = '<div class="row"></div><ul></ul>'
+          li.firstChild.append(a)
+          list.append(li)
+        } else {li.append(a); group.lastChild.append(li)}
+        targets.push([t, a, group])
+      }
+
+      const show = (li, on) => {
+        if (li.tog) {li.lastChild.hidden = !on; li.tog.setAttribute('aria-expanded', on)}
+      }
+      for (const li of groups) {
+        const ul = li.lastChild
+        if (!ul.children.length) {ul.remove(); continue}
+        const b = li.tog = document.createElement('button')
+        b.type = 'button'; b.className = 'tog'
+        b.setAttribute('aria-label', 'Show or hide the parts of ' + li.firstChild.textContent)
+        b.addEventListener('click', () => {li.pinned = ul.hidden; show(li, li.pinned)})
+        li.firstChild.append(b)
+        show(li, false)
+      }
+
+      let cur
+      const update = () => {
+        const line = Math.min(innerHeight * .3, 200)
+        let t = targets[0]
+        for (const x of targets) if (x[0].getBoundingClientRect().top - 4 <= line) t = x; else break
+        if (!t || t === cur) return
+        cur = t
+        list.querySelectorAll('.cur, .cur-in').forEach(a => a.classList.remove('cur', 'cur-in'))
+        list.querySelector('[aria-current]')?.removeAttribute('aria-current')
+        const [, a, g] = t, ga = g.querySelector('a')
+        a.classList.add('cur'); a.setAttribute('aria-current', 'location')
+        if (ga !== a) ga.classList.add('cur-in')
+        // Open the current group; close the others the reader did not open
+        groups.forEach(li => show(li, li === g || li.pinned))
+        // Keep the current link in view, without scrolling the page
+        const nr = nav.getBoundingClientRect(), ar = a.getBoundingClientRect()
+        if (ar.top < nr.top + 60 || nr.bottom - 20 < ar.bottom)
+          nav.scrollTop += ar.top - nr.top - nr.height / 3
+      }
+      let queued
+      const later = () => queued ||= requestAnimationFrame(() => {queued = 0; update()})
+      addEventListener('scroll', later, {passive: true})
+      addEventListener('resize', later)
+      update()
+    })
+  }
+
+  // Set up as soon as the nav exists, so the page does not shift later
+  const findToc = () => {const n = document.querySelector('[data-toc]'); if (n) toc(n); return n}
+  findToc() || ready(findToc)
+
+
   // progress.json is next to this script
   const src = document.currentScript.getAttribute('src')
   const root = src.slice(0, src.lastIndexOf('/') + 1)
@@ -386,8 +510,7 @@
         decisions(el, data.decisions?.[el.dataset.decisions]))
       document.querySelectorAll('[data-decisions-all]').forEach(el => decisionsAll(el, data))
     }
-    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', draw)
-    else draw()
+    ready(draw)
     // The labels are measured, so measure again when the web fonts arrive
     document.fonts?.ready.then(draw)
   })
