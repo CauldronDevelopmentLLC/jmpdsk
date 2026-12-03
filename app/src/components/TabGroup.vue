@@ -46,6 +46,7 @@ function drop(e, beforeId = null) {
           @dragover.stop="dragOver($event, t.id)" @drop.stop="drop($event, t.id)"
           @click="select(gi, t)" @auxclick.middle="closeTab(gi, t)">
         <Icon :n="info(t).icon"/><span class="t">{{ info(t).title }}</span>
+        <button v-if="t.item" class="ag-icon reload" title="Reload" @click.stop="t.n = (t.n || 0) + 1"><Icon n="reload"/></button>
         <button v-if="t.item" class="ag-icon pop" title="Open in its own browser tab"
           @click.stop="popOut(t.item)"><Icon n="popout"/></button>
         <button class="ag-icon lock" :class="{on: t.locked}" :title="t.locked ? 'Unlock' : 'Lock'"
@@ -56,7 +57,8 @@ function drop(e, beforeId = null) {
     </div>
     <div class="views" :class="{over: over === 'view'}" @dragover="dragOver($event, 'view')"
         @dragleave.self="over = null" @drop="drop($event)">
-      <TabView v-for="t in g.tabs" :key="t.id + ':' + t.item" :item="t.item" :class="{off: t.id !== g.sel}"/>
+      <!-- t.n counts reloads: a new key remounts the view -->
+      <TabView v-for="t in g.tabs" :key="`${t.id}:${t.item}:${t.n || 0}`" :item="t.item" :class="{off: t.id !== g.sel}"/>
       <p v-if="!g.tabs.length" class="ag-mut empty">Pick an agent or a doc on the left.</p>
     </div>
   </section>
@@ -75,7 +77,8 @@ function drop(e, beforeId = null) {
 .group.active .tab.sel { box-shadow: inset 0 2px 0 var(--w-saas); }
 .tab .ag-icon { padding: 2px; }
 .tab .lock:not(.on), .tab .pop { visibility: hidden; }
-.tab:hover .lock, .tab.sel .lock, .tab:hover .pop { visibility: visible; }
+.tab .reload { visibility: hidden; }
+.tab:hover .lock, .tab.sel .lock, .tab:hover .pop, .tab:hover .reload, .tab.sel .reload { visibility: visible; }
 .lock.on { color: var(--w-saas); }
 .add { align-self: center; margin: 0 4px; }
 .views { position: relative; flex: 1; min-height: 0; }

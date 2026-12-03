@@ -1,6 +1,7 @@
 // The whole layout, remembered in this browser: left panel, tree expansion,
 // tab groups with their tabs, locks and sizes.  A tab shows one item: an
 // agent or session id, "timers:<session id>" or "doc:<url>"; null when empty.
+// A tab's home is the group it was opened in or last dragged to.
 import {reactive, watch} from 'vue'
 
 const KEY = 'jmpdsk-layout'
@@ -25,7 +26,7 @@ export function select(gi, t) {
 }
 
 export function addTab(gi, item = null) {
-  const t = {id: layout.next++, item, locked: false}
+  const t = {id: layout.next++, item, locked: false, home: gi}
   layout.groups[gi].tabs.push(t)
   select(gi, layout.groups[gi].tabs.at(-1))
 }
@@ -41,6 +42,7 @@ export function moveTab(fromGi, id, toGi, beforeId = null) {
   const from = layout.groups[fromGi], t = from.tabs.find(t => t.id === id)
   if (!t || id === beforeId) return
   closeTab(fromGi, t)
+  t.home = toGi
   const to = layout.groups[toGi], i = to.tabs.findIndex(t => t.id === beforeId)
   to.tabs.splice(i < 0 ? to.tabs.length : i, 0, t)
   select(toGi, t)
@@ -63,11 +65,23 @@ export function openItem(item, gi = layout.active) {
   select(gi, t)
 }
 
-// 1, 2 or 3 groups; tabs of removed groups move to the last one kept
+// 1, 2 or 3 groups.  Tabs of removed groups move to the last one kept, and
+// go back home, with the selection they had, when their group returns.
 export function setGroups(n) {
   const gs = layout.groups
-  while (gs.length < n) gs.push(group())
-  for (const g of gs.splice(n)) gs[n - 1].tabs.push(...g.tabs)
+  gs.forEach((g, gi) => g.tabs.forEach(t => t.home ??= gi))
+  while (gs.length < n) {
+    const gi = gs.length, g = group()
+    for (const [fi, f] of gs.entries())
+      for (const t of f.tabs.filter(t => t.home === gi)) {closeTab(fi, t); g.tabs.push(t)}
+    g.sel = g.tabs.find(t => t.id === layout.sels?.[gi])?.id ?? g.tabs[0]?.id ?? null
+    gs.push(g)
+  }
+  layout.sels = {...layout.sels}
+  for (const [i, g] of gs.splice(n).entries()) {
+    layout.sels[n + i] = g.sel
+    gs[n - 1].tabs.push(...g.tabs)
+  }
   gs.forEach(g => g.size = 1)
   if (!selTab(gs[n - 1])) gs[n - 1].sel = gs[n - 1].tabs[0]?.id ?? null
   layout.active = Math.min(layout.active, n - 1)
