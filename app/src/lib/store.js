@@ -2,13 +2,18 @@
 import {computed, reactive, ref, shallowRef} from 'vue'
 import {ago, summary} from './format.js'
 
-export const state = shallowRef({sessions: [], archived: [], status: {}})
+export const state = shallowRef({sessions: [], archived: [], status: {}, modules: []})
 export const runs = shallowRef({})        // remote turn state by session id
 export const workspace = shallowRef({title: '', docs: []})
 export const changed = shallowRef([])      // paths of the last file change
 export const notes = reactive({})     // input notes and errors by session id
 export const now = ref(Date.now() / 1000)  // ages and countdowns follow it
 setInterval(() => now.value = Date.now() / 1000, 1000)
+
+// Agent modules (Claude Code, ...): what each one can do, from the server
+export const modules = computed(() => state.value.modules || [])
+export const moduleOf = id => modules.value.find(m => m.id === id)
+export const can = (module, action) => !!moduleOf(module)?.actions.includes(action)
 
 // POST to the remote API; errors come back as {error}
 export const post = (action, body) => fetch('/_remote/' + action, {method: 'POST', body: JSON.stringify(body)})
@@ -36,7 +41,7 @@ export const nodes = computed(() => {
       st: a.stopped ? 'stopped' : a.finished ? 'finished' : 'running'})
     if (ss.timers?.length) m.set('timers:' + ss.id,
       {id: 'timers:' + ss.id, kind: 'timers', desc: `Timers (${ss.timers.length})`,
-        session: desc, sid: ss.id, timers: ss.timers})
+        session: desc, sid: ss.id, module: ss.module, timers: ss.timers})
   }
   for (const a of s.archived || []) add({...a, kind: 'archived', archived: true,
     desc: a.title || a.id.slice(0, 8), st: 'archived'})

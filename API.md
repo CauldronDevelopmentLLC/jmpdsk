@@ -45,7 +45,9 @@ Default file `~/projects/jmpdsk.json`; paths are relative to `projects`:
 ```
 
 The server watches the file; edits change the mounts without a restart
-(`port` needs one).
+(`port` and the list of `modules` need one). `modules`: the agent modules
+to use and their settings (see Modules), e.g.
+`"modules": {"claude": {"api_key_file": "~/.config/jmpdsk/anthropic-key"}}`.
 
 ## Static paths
 
@@ -90,32 +92,44 @@ The injected script stores its EventSource in `window.DOCS_EVENTS`.
 
 ## Agents
 
-Claude Code hooks (`bin/hook`) POST to `/_hook` (all events), the
+Sessions and agents come from agent modules (see Modules); Claude Code
+(`claude`) is the only one today. Claude Code hooks (`bin/hook`) POST to
+`/_hook` (all events), the
 statusLine command (`bin/statusline`) POSTs to `/_statusline`,
 `bin/status "<name>" "<line>"` POSTs `name`, `line` (form encoded) to
 `/_status`. Each answers an empty 200. All three send the token as a bearer
 token to `$JMPDSK_URL`, else `https://localhost:$JMPDSK_PORT` (8253), and
-trust the self-signed `cert.pem` if there is one.
+trust the self-signed `cert.pem` if there is one. `bin/hook` posts nothing
+when `JMPDSK_PROBE` is set: the CLI jmpdsk starts only to read its commands
+and models is no session.
 
 ### GET /_agents
 
 ```json
-{"sessions": [{"id", "path", "cwd", "repo", "title", "started", "last",
+{"sessions": [{"id", "module", "path", "cwd", "repo", "title", "started", "last",
    "state": "idle|working|ended", "tool": {"name", "input"} | null,
    "busy": epoch s | null, "model", "ctx", "keep"?, "timers": [...],
-   "agents": [{"id", "path", "started", "last", "finished", "stopped",
+   "agents": [{"id", "module", "path", "started", "last", "finished", "stopped",
      "desc", "type", "tool", "busy", "model", "ctx"}]}],
- "archived": [{"id", "path", "cwd", "repo", "title", "started", "last",
+ "archived": [{"id", "module", "path", "cwd", "repo", "title", "started", "last",
    "state": "archived", "agents": []}],
  "status": {"<name>": [[epoch s, "line"], ...]},   // last 5 per name
- "usage": {"limits": [{"kind", "group", "percent", "severity", "resets_at",
-   "model"}], "updated"},
- "windows": {"<model id>": context window tokens},
- "tokens": {"five_hour": {"calls", "input", "cached", "output"}, "seven_day": {...}},
+ "modules": [{"id": "claude", "name": "Claude Code",
+   "actions": ["send", "new", ...],  // remote actions; [] without --remote
+   "modes": ["bypassPermissions", ...],  // permission modes, default first
+   "plan": true,               // plan limits apply; false: billed per token
+   "usage": {"limits": [{"kind", "group", "percent", "severity", "resets_at",
+     "model"}], "updated"},    // {} when plan is false
+   "tokens": {"five_hour": {"calls", "input", "cached", "output"}, "seven_day": {...}},
+   "windows": {"<model id>": context window tokens}}],
+ "usage": {...}, "tokens": {...},  // the first module's that has them
+ "windows": {...},                 // every module's
  "remote": false, "mine": ["<session id>", ...]}
 ```
 
-Times are epoch seconds. Sessions: last 24 h, plus `keep` ones. `busy`: when
+Times are epoch seconds. `module`: the id of the module the session or
+agent belongs to. Sessions: last 24 h, plus `keep` ones. An ended Claude
+session that never wrote a transcript is dropped. `busy`: when
 the running tool call started (PreToolUse without PostToolUse yet).
 `stopped`: an unfinished agent that died with its session's process (a
 SessionStart or SessionEnd came, or it has been silent for 10 min at start).
@@ -143,14 +157,19 @@ the last 200 records. User and assistant records, without `isMeta` ones. A
 `system` record with subtype `local_command` (a slash command's output, e.g.
 `/usage`) comes as `{type: "user", t, message: {content: "<text>"}}`; the
 text holds `<command-name>`, `<command-args>` or `<local-command-stdout>`
-tags. Only `.jsonl` under `~/.claude/projects` or
-`~/.claude/archive`.
+tags. Only a module's transcripts: for Claude, `.jsonl` under
+`~/.claude/projects` or `~/.claude/archive`.
 
 ### GET /_image?path=<file>
 
 An image file under the projects folder or `/tmp/claude-<uid>/`.
 
 ## Remote mode (`--remote`)
+
+Each action goes to the module of session `id`, else of `module` (POST
+body or GET query), else the first module that has it; a module's
+`actions` in `/_agents` list what it takes, other actions are 404. The
+rest of this section is the Claude module.
 
 The server drives Claude Code sessions through the Claude Agent SDK
 (`.venv`; `bin/jmpdsk` re-runs itself under that Python). One long-lived
@@ -160,6 +179,16 @@ to it. Background agents and timers live in that process, so their
 completions and timer fires start turns by themselves; those stream like any
 other turn. At most one turn per session runs at a time. Without
 `--remote` every `/_remote/*` path is 404. Auth as above.
+
+With a Claude API key in the workspace file (`modules.claude`: one of
+`api_key_env` (a variable name), `api_key_file` (a path) or `api_key`),
+the server's sessions and its commands/models probes get it as
+`ANTHROPIC_API_KEY`, which the CLI prefers to the login. The key is read
+fresh for each new client; a session's client restarts at its next turn
+when it changes. A
+key that is named but missing fails the turn. The Claude module's `plan` is
+then false, its `usage` is `{}` and plan limits are not polled. The key is
+never logged or returned.
 
 ### State in /_agents (all modes)
 
@@ -246,8 +275,9 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   when the message goes out. 409 `{"warn": "recent"}` when the session was
   not driven by this server and had a hook event or transcript write in the
   last 3 minutes: confirm, then resend with `force: true`.
-- `/_remote/new` `{cwd, prompt, model?, effort?, mode?}` → `{id, qid}`. A
-  new session in directory `cwd`; it is in `sessions` at once.
+- `/_remote/new` `{cwd, prompt, module?, model?, effort?, mode?}` →
+  `{id, qid}`. A new session in directory `cwd`; it is in `sessions` at
+  once.
 - `/_remote/cancel` `{id, qid}` → `{}`. Removes a `queued` or `failed`
   message. 404 when it is not one.
 - `/_remote/retry` `{id, qid}` → `{}`. Queues a `failed` message again, in
@@ -261,16 +291,50 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   The client, its background agents and timers stay. 404 when no turn runs.
 - `/_remote/archive` `{id}` → `{}`. Moves `<id>.jsonl` and `<id>/` to
   `~/.claude/archive/<project dir>/`. 409 while a turn runs; ends the
-  session's client first; never overwrites.
+  session's client first; never overwrites. A session with no transcript
+  only leaves the list.
 - `/_remote/restore` `{id}` → `{}`. Moves an archived session back. 409 if
   the original path exists.
 
 ### GET
 
 - `/_remote/dirs` → `["<projects>/<dir>", ...]`: the workspace's projects.
-- `/_remote/commands?cwd=<dir>` → `[{name, description, hint}]`: the slash
+- `/_remote/commands?cwd=<dir>&module=<id>` → `[{name, description, hint}]`: the slash
   commands the CLI offers there, without a model call; cached per directory.
   Insert as `/<name> `.
-- `/_remote/models?cwd=<dir>` → `[{value, model, name, description, efforts}]`:
+- `/_remote/models?cwd=<dir>&module=<id>` →
+  `[{value, model, name, description, efforts}]`:
   the models the CLI offers (value: alias or id to send as `model`; model: the
   version it resolves to; efforts: supported effort levels). Same cache.
+
+## Modules
+
+A module brings one kind of agent: a file (or package) in
+`server/modules/`, found at start. The workspace file's `modules` names
+the ones to use and holds their settings; without it, the modules with
+`DEFAULT`. `modules.config(ID)` reads a module's settings fresh. A module
+provides:
+
+- `ID`, `NAME`: its id (`module` in `/_agents`, the key in the workspace
+  file) and display name. `DEFAULT`: used without `modules`.
+- `MODES`: permission modes `mode` takes, the default first; `[]` for none.
+- `setup(remote)`: once at start: read state from disk, start threads.
+  `remote`: `--remote` is on.
+- `listing()` → `{sessions, archived, mine?}`: as in `/_agents`, without
+  `module`.
+- `owns(id)` → true when session (or archived session) `id` is its own.
+- `read_log(path, offset)` → the `/_log` body, or `None` when the file is
+  not its own.
+- `HOOKS`: `{"/_<path>": f(body)}`, the POST paths it takes events on;
+  each answers an empty 200.
+- `POST`, `GET`: remote actions, `{name: f(q)}`. A POST one returns
+  `(code, body)`, a GET one the body. Their names are its `actions`. The
+  app uses `send`, `stop`, `cancel`, `retry`, `answer`, `new`, `archive`,
+  `restore`, `commands` and `models`, and only those a module has.
+- `runs()` → its sessions' turn state, as in `/_remote/events`.
+- `usage()` → `{plan, usage?, tokens?, windows?}`, as in `modules[]`. The
+  header shows `usage.limits` bars when `plan`, else `tokens` totals.
+
+`listing`, `usage`, `runs` and the `HOOKS` functions run holding
+`core.cond`; call `core.bump('agents')` (or `'remote'`) after a change
+made outside them. The Claude module is `server/modules/claude_code/`.

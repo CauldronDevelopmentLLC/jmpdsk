@@ -1,19 +1,25 @@
 <script setup>
-import {ref} from 'vue'
+import {computed, ref} from 'vue'
 import OptsPicker from './OptsPicker.vue'
-import {prefs} from '../lib/prefs.js'
+import {modules, can} from '../lib/store.js'
+import {prefsOf} from '../lib/prefs.js'
 
 const emit = defineEmits(['done'])
 const dirs = ref([]), cwd = ref(''), prompt = ref('')
+const mods = computed(() => modules.value.filter(m => m.actions.includes('new')))
+const module = ref(mods.value[0]?.id)
 fetch('/_remote/dirs').then(r => r.json()).then(d => dirs.value = d).catch(() => {})
 </script>
 
 <template>
-  <form class="ag-form" @submit.prevent="emit('done', {cwd, prompt, ...prefs})">
+  <form class="ag-form" @submit.prevent="emit('done', {module, cwd, prompt, ...prefsOf(module)})">
     <h3>New session</h3>
+    <label v-if="mods.length > 1">Agent<select v-model="module">
+      <option v-for="m in mods" :key="m.id" :value="m.id">{{ m.name }}</option>
+    </select></label>
     <label>Directory<input v-model="cwd" list="ag-dirs" required autocomplete="off"></label>
     <datalist id="ag-dirs"><option v-for="d in dirs" :key="d" :value="d"/></datalist>
-    <OptsPicker/>
+    <OptsPicker v-if="can(module, 'models')" :key="module" :module="module"/>
     <label>First prompt<textarea v-model="prompt" rows="5" required></textarea></label>
     <div class="ag-btns">
       <button type="button" class="ag-btn" @click="emit('done')">Cancel</button>

@@ -2,15 +2,15 @@
      sent prompts; [/] lists the slash commands; typing "/" completes them. -->
 <script setup>
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
-import {runs, post, notes} from '../lib/store.js'
+import {runs, post, notes, can} from '../lib/store.js'
 import {confirm} from '../lib/dialog.js'
 import Icon from './Icon.vue'
-import {prefs} from '../lib/prefs.js'
+import {prefsOf} from '../lib/prefs.js'
 import {openDialog} from '../lib/dialog.js'
 import SettingsDialog from './SettingsDialog.vue'
 
 const props = defineProps({x: Object})
-const id = props.x.id
+const id = props.x.id, mod = props.x.module
 const ta = ref(), text = ref(drafts.get(id) || '')
 const cmdsOpen = ref(false), cmds = ref(null)
 const r = computed(() => runs.value[id] || {})
@@ -59,7 +59,7 @@ function key(e) {
 async function send(force) {
   const prompt = text.value.trim()
   if (!prompt) return
-  const res = await post('send', {id, prompt, ...prefs, force})
+  const res = await post('send', {id, prompt, ...prefsOf(mod), force})
   if (res.warn === 'recent') return await confirm('This session was active in the last ' +
     '3 minutes. It may be open in VS Code; messages can mix. Send anyway?', 'Send') && send(true)
   if (res.error) return notes[id] = res.error
@@ -74,10 +74,10 @@ async function send(force) {
 const stop = () => post('stop', {id}).then(res => res.error && (notes[id] = res.error))
 
 async function loadCmds() {
-  const cwd = props.x.cwd
-  const list = await (commands[cwd] ||= fetch('/_remote/commands?cwd=' + encodeURIComponent(cwd))
+  const k = mod + ':' + props.x.cwd
+  const list = await (commands[k] ||= fetch(`/_remote/commands?module=${mod}&cwd=` + encodeURIComponent(props.x.cwd))
     .then(r => r.ok ? r.json() : {error: `${r.status} ${r.statusText}`}).catch(e => ({error: e.message})))
-  if (list.error) delete commands[cwd]
+  if (list.error) delete commands[k]
   cmds.value = list
 }
 
@@ -98,7 +98,7 @@ const acSel = ref(0), acOff = ref(false)
 watch(typed, v => {
   acSel.value = 0
   acOff.value = false
-  if (v !== undefined && !Array.isArray(cmds.value)) loadCmds()
+  if (v !== undefined && !Array.isArray(cmds.value) && can(mod, 'commands')) loadCmds()
 })
 const matches = computed(() => {
   const q = typed.value?.toLowerCase()
@@ -140,7 +140,7 @@ onUnmounted(() => removeEventListener('click', away))
 
 <script>
 const drafts = new Map()  // per session, across tabs
-const commands = {}       // cwd -> promise of the slash command list
+const commands = {}       // module:cwd -> promise of the slash command list
 const RECENT = 'jmpdsk-recent-cmds'  // last 5 slash commands sent, newest first
 </script>
 
@@ -171,12 +171,13 @@ const RECENT = 'jmpdsk-recent-cmds'  // last 5 slash commands sent, newest first
     <textarea ref="ta" v-model="text" rows="1" placeholder="Message: Enter sends, Shift+Enter adds a line"
       @keydown="key" @input="track" @keyup="track" @click="track"></textarea>
     <div class="bar">
-      <button class="ag-icon cmdbtn" title="Slash commands" @click="toggleCmds"><Icon n="cmd"/></button>
-      <button class="ag-icon" title="Model, effort and permissions"
-        @click="openDialog(SettingsDialog, {model: x.model})"><Icon n="settings"/></button>
+      <button v-if="can(mod, 'commands')" class="ag-icon cmdbtn" title="Slash commands" @click="toggleCmds">
+        <Icon n="cmd"/></button>
+      <button v-if="can(mod, 'models')" class="ag-icon" title="Model, effort and permissions"
+        @click="openDialog(SettingsDialog, {module: mod, model: x.model})"><Icon n="settings"/></button>
       <span class="run" :class="{err}" :data-s="r.running && !err ? 'run' : ''">
         {{ err || (r.running ? r.stopping ? 'Stopping…' : 'Running…' : '') }}</span>
-      <button v-if="r.running" class="ag-btn stop" :disabled="r.stopping" @click="stop">Stop</button>
+      <button v-if="r.running && can(mod, 'stop')" class="ag-btn stop" :disabled="r.stopping" @click="stop">Stop</button>
       <button class="ag-btn pri" @click="send()">Send</button>
     </div>
   </div>

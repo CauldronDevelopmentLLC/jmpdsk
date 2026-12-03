@@ -1,8 +1,8 @@
 <!-- A session or agent: title with state and details, the running tool,
      status lines, the live transcript and, in remote mode, the input -->
 <script setup>
-import {computed} from 'vue'
-import {state, nodes, now, busyText} from '../lib/store.js'
+import {computed, watch} from 'vue'
+import {nodes, now, busyText, can} from '../lib/store.js'
 import {ago} from '../lib/format.js'
 import {openDialog} from '../lib/dialog.js'
 import Icon from './Icon.vue'
@@ -10,11 +10,13 @@ import Transcript from './Transcript.vue'
 import PromptInput from './PromptInput.vue'
 import InfoDialog from './InfoDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
-import {prefs, loadModels, modelLabel} from '../lib/prefs.js'
+import {prefsOf, loadModels, modelLabel} from '../lib/prefs.js'
 
 const props = defineProps({id: String})
-loadModels()
 const x = computed(() => nodes.value.get(props.id))
+const mod = computed(() => x.value?.kind === 'session' ? x.value.module : '')  // remote actions are a session's
+const prefs = computed(() => can(mod.value, 'models') ? prefsOf(mod.value) : null)
+watch(prefs, p => p && loadModels(mod.value), {immediate: true})
 
 const busy = computed(() => (now.value, x.value && busyText(x.value)))
 const lines = computed(() => (now.value, (x.value?.status || []).slice().reverse()
@@ -25,14 +27,14 @@ const lines = computed(() => (now.value, (x.value?.status || []).slice().reverse
   <div v-if="x" class="agent">
     <h2><span class="t">{{ x.desc }}</span> <span class="pg-pill" :data-s="x.st">{{ x.st }}</span>
       <button class="ag-icon" title="Details" @click="openDialog(InfoDialog, {id})"><Icon n="info"/></button>
-      <button v-if="state.remote && x.kind === 'session'" class="opts" title="Model and effort for your messages"
-        @click="openDialog(SettingsDialog, {model: x.model})">{{ modelLabel(prefs.model) }} · {{ prefs.effort }}</button></h2>
+      <button v-if="prefs" class="opts" title="Model and effort for your messages"
+        @click="openDialog(SettingsDialog, {module: mod, model: x.model})">{{ modelLabel(mod, prefs.model) }} · {{ prefs.effort }}</button></h2>
     <div v-if="busy" class="busy ag-mono">⏳ {{ busy }}</div>
     <div v-if="lines.length" class="stat">
       <div v-for="(l, i) in lines" :key="i">{{ l.text }} <span class="ag-mut">{{ l.age }}</span></div>
     </div>
     <Transcript :x="x"/>
-    <PromptInput v-if="state.remote && x.kind === 'session'" :key="x.id" :x="x"/>
+    <PromptInput v-if="can(mod, 'send')" :key="x.id" :x="x"/>
   </div>
   <p v-else class="ag-mut gone">This agent is no longer listed.</p>
 </template>

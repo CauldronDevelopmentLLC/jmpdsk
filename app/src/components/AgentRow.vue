@@ -2,13 +2,13 @@
 <script setup>
 import {popOut} from '../lib/layout.js'
 import {computed} from 'vue'
-import {state, now, hasAsk, ctxPct, lastAction, busyText} from '../lib/store.js'
+import {modules, now, hasAsk, ctxPct, lastAction, busyText, can} from '../lib/store.js'
 import {ago, kTok} from '../lib/format.js'
 import Icon from './Icon.vue'
 
 const props = defineProps({x: Object, sel: Boolean})
 const emit = defineEmits(['open', 'act'])
-const rm = computed(() => state.value.remote)
+const rm = computed(() => modules.value.some(m => m.actions.length))  // the action column
 const tip = computed(() => {
   const st = props.x.status?.at(-1)
   return [busyText(props.x) || lastAction(props.x), st && 'Status: ' + st[1]].filter(Boolean).join('\n')
@@ -22,12 +22,12 @@ const age = computed(() => (now.value, props.x.busy ? '⏳ ' + ago(props.x.busy)
       @auxclick.middle="popOut(x.id)">
     <span class="name"><span v-if="hasAsk(x.id)" class="ag-qm" title="Waiting for an answer">?</span>
       <Icon v-if="x.kind === 'timers'" n="timer"/><span class="txt">{{ x.desc }}</span></span>
-    <span v-if="x.st" class="pg-pill" :data-s="x.st">{{ x.st }}</span><span v-else></span>
+    <span v-if="x.st && x.kind !== 'archived'" class="pg-pill" :data-s="x.st">{{ x.st }}</span><span v-else></span>
     <span class="age" :class="{busy: x.busy}">{{ x.kind === 'timers' ? '' : age }}</span>
     <span v-if="rm">
-      <button v-if="x.kind === 'session'" class="ag-icon act" title="Archive"
+      <button v-if="x.kind === 'session' && can(x.module, 'archive')" class="ag-icon act" title="Archive"
         @click.stop="emit('act', 'archive', x)"><Icon n="archive"/></button>
-      <button v-if="x.kind === 'archived'" class="ag-icon act" title="Restore"
+      <button v-if="x.kind === 'archived' && can(x.module, 'restore')" class="ag-icon act" title="Restore"
         @click.stop="emit('act', 'restore', x)"><Icon n="restore"/></button>
     </span>
     <span v-if="x.ctx" class="ag-ctx" :title="`Context ${kTok(x.ctx)} tokens`">

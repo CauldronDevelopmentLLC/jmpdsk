@@ -1,7 +1,7 @@
 'HTTP: docs, widgets and the app; agents, hooks and SSE; remote mode.  See API.md.'
 import http.server, json, mimetypes, os, socketserver, sys, time
 from urllib.parse import parse_qs, unquote, urlparse
-from . import agents, auth, remote, usage, workspace
+from . import auth, modules, workspace
 from .core import bump, cond, versions
 
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -43,22 +43,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if how == 'cookie' and not auth.same_origin(self): return self.send_error(403)
     data = self.rfile.read(int(self.headers.get('Content-Length', 0)))
     if self.path.startswith('/_remote/'):
-      f = remote.POST.get(self.path[9:])
-      if not remote.enabled or not f: return self.send_error(404)
-      try: code, body = f(json.loads(data))
-      except (ValueError, KeyError, TypeError): return self.send_error(400)
+      try:
+        q = json.loads(data)
+        f = modules.action('POST', self.path[9:], q)
+        if not f: return self.send_error(404)
+        code, body = f(q)
+      except (ValueError, KeyError, TypeError, AttributeError): return self.send_error(400)
       except OSError as e: code, body = 500, dict(error = str(e))
       return self.send_json(body, code)
     try:
-      if self.path in ('/_hook', '/_statusline'): e = json.loads(data)
+      f = modules.hook(self.path)
+      if f: e = json.loads(data)
       elif self.path == '/_status':
         q = parse_qs(data.decode())
         name, line = q['name'][0], q.get('line', [''])[0][:300]
       else: return self.send_error(404)
       with cond:
-        if self.path == '/_hook': agents.on_hook(e)
-        elif self.path == '/_statusline': usage.on_statusline(e)
-        else: agents.statuses[name] = (agents.statuses.get(name, []) + [[time.time(), line]])[-5:]
+        if f: f(e)
+        else: modules.statuses[name] = (modules.statuses.get(name, []) + [[time.time(), line]])[-5:]
         bump('agents')
     except (ValueError, KeyError, AttributeError): return self.send_error(400)
     self.send_response(200)  # empty 2xx: a hook that neither blocks nor says anything
@@ -73,23 +75,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if url.path == '/_workspace': return self.send_json(workspace.workspace_json)
     if url.path == '/_docs': return self.send_json(workspace.docs())
     if url.path == '/_agents':
-      with cond: return self.send_json(agents.agents_json())
+      with cond: return self.send_json(modules.agents_json())
     if url.path == '/_log':
-      try: log = agents.read_log(q['path'][0], int(q.get('offset', ['-1'])[0]))
+      try: log = modules.read_log(q['path'][0], int(q.get('offset', ['-1'])[0]))
       except (KeyError, ValueError, OSError): log = None
       return self.send_json(log) if log else self.send_error(404)
     if url.path == '/_image': return self.image(q.get('path', [''])[0])
     if url.path.startswith('/_remote/'):
-      if not remote.enabled: return self.send_error(404)
+      if not modules.remote: return self.send_error(404)
       if url.path == '/_remote/events': return self.remote_events()
-      if url.path == '/_remote/dirs': return self.send_json(remote.dirs())
-      if url.path == '/_remote/commands':
-        try: return self.send_json(remote.slash_commands(q['cwd'][0]))
-        except Exception as e: return self.send_json(dict(error = str(e)), 500)
-      if url.path == '/_remote/models':
-        try: return self.send_json(remote.models(q.get('cwd', [workspace.projects])[0]))
-        except Exception as e: return self.send_json(dict(error = str(e)), 500)
-      return self.send_error(404)
+      if url.path == '/_remote/dirs': return self.send_json(modules.dirs())
+      q = {k: v[0] for k, v in q.items()}
+      f = modules.action('GET', url.path[9:], q)
+      if not f: return self.send_error(404)
+      try: return self.send_json(f(q))
+      except Exception as e: return self.send_json(dict(error = str(e)), 500)
 
     path = workspace.translate(unquote(url.path))
     if not path: return self.send_error(404)
@@ -150,7 +150,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
           seen[k] = versions[k]
           if k == 'files': msg += b'data: ' + workspace.changed_urls.encode() + b'\n\n'
           elif k == 'workspace': msg += b'event: workspace\ndata: ' + workspace.workspace_json.encode() + b'\n\n'
-          else: msg += b'event: agents\ndata: ' + agents.agents_json().encode() + b'\n\n'
+          else: msg += b'event: agents\ndata: ' + modules.agents_json().encode() + b'\n\n'
       return msg, 0.3 if 'agents' in ks else 0  # coalesce bursts of hook events
     self.stream(step)
 
@@ -161,7 +161,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
       with cond:
         cond.wait_for(lambda: versions['remote'] != seen[0], timeout = 15)
         msg = None if versions['remote'] == seen[0] else \
-          b'data: ' + remote.state_json().encode() + b'\n\n'
+          b'data: ' + modules.runs_json().encode() + b'\n\n'
         seen[0] = versions['remote']
       return msg, 0.1  # coalesce streamed text
     self.stream(step)

@@ -1,8 +1,9 @@
 <!-- The left panel: an icon rail switches between Agents (sessions with their
-     agents and timers, archived sessions) and Docs (by project) -->
+     agents and timers, archived sessions; by module when there are several)
+     and Docs (by project) -->
 <script setup>
 import {computed} from 'vue'
-import {state, nodes, workspace, post} from '../lib/store.js'
+import {state, nodes, workspace, modules, post} from '../lib/store.js'
 import {layout, openItem, popOut, selTab, toggle} from '../lib/layout.js'
 import {openDialog, confirm, fail} from '../lib/dialog.js'
 import TreeHead from './TreeHead.vue'
@@ -26,7 +27,13 @@ const sessions = computed(() => state.value.sessions.map(s => {
 const archived = computed(() => (state.value.archived || []).map(a => nodes.value.get(a.id))
   .sort((a, b) => b.last - a.last))
 
-const rm = computed(() => state.value.remote)
+// One group per module; its header only when there are several
+const groups = computed(() => modules.value.map(m => ({m, open: layout.open['m:' + m.id] !== false,
+  sessions: sessions.value.filter(s => s.x.module === m.id), archived: archived.value.filter(a => a.module === m.id)})))
+const multi = computed(() => modules.value.length > 1)
+const canNew = computed(() => modules.value.some(m => m.actions.includes('new')))
+
+const rm = computed(() => modules.value.some(m => m.actions.length))
 const pane = computed(() => layout.pane || 'agents')  // which list the icon rail shows
 const projectOpen = p => layout.open['p:' + p.path] !== false
 const toggleProject = p => layout.open['p:' + p.path] = !projectOpen(p)
@@ -59,20 +66,25 @@ async function newSession() {
       <span>{{ pane === 'agents' ? 'Agents' : 'Docs' }}</span>
       <span class="tools" v-if="pane === 'agents'">
         <label class="hide"><input v-model="layout.hideDone" type="checkbox"> Hide finished</label>
-        <button v-if="rm" class="ag-icon" title="New session" @click="newSession"><Icon n="add"/></button>
+        <button v-if="canNew" class="ag-icon" title="New session" @click="newSession"><Icon n="add"/></button>
       </span>
     </div>
     <template v-if="pane === 'agents'">
-      <template v-for="s in sessions" :key="s.x.id">
-        <AgentRow :x="s.x" :sel="s.x.id === sel" @open="openItem" @act="act"/>
-        <AgentRow v-for="k in s.kids" :key="k.id" :x="k" :sel="k.id === sel" @open="openItem"/>
-      </template>
-      <p v-if="!sessions.length" class="ag-mut none">No sessions.</p>
-      <template v-if="archived.length">
-        <TreeHead :label="`Archived ${archived.length}`" :open="!!layout.open.archived"
-          @toggle="toggle('archived')"/>
-        <template v-if="layout.open.archived">
-          <AgentRow v-for="x in archived" :key="x.id" :x="x" :sel="x.id === sel" @open="openItem" @act="act"/>
+      <template v-for="g in groups" :key="g.m.id">
+        <TreeHead v-if="multi" :label="g.m.name" :open="g.open" @toggle="layout.open['m:' + g.m.id] = !g.open"/>
+        <template v-if="g.open">
+          <template v-for="s in g.sessions" :key="s.x.id">
+            <AgentRow :x="s.x" :sel="s.x.id === sel" @open="openItem" @act="act"/>
+            <AgentRow v-for="k in s.kids" :key="k.id" :x="k" :sel="k.id === sel" @open="openItem"/>
+          </template>
+          <p v-if="!g.sessions.length" class="ag-mut none">No sessions.</p>
+          <template v-if="g.archived.length">
+            <TreeHead :label="`Archived ${g.archived.length}`" :open="!!layout.open['archived:' + g.m.id]"
+              @toggle="toggle('archived:' + g.m.id)"/>
+            <template v-if="layout.open['archived:' + g.m.id]">
+              <AgentRow v-for="x in g.archived" :key="x.id" :x="x" :sel="x.id === sel" @open="openItem" @act="act"/>
+            </template>
+          </template>
         </template>
       </template>
     </template>

@@ -1,15 +1,15 @@
 '''Claude Code sessions and agents, from hooks and transcripts.
 
-Hooks POST to /_hook, bin/status POSTs to /_status.  Archived sessions
-(~/.claude/archive/<project>/) are listed read-only.'''
+Hooks POST to /_hook.  Archived sessions (~/.claude/archive/<project>/) are
+listed read-only.'''
 from datetime import datetime
 import glob, json, os, time
-from . import remote, timers, usage
-from .core import DAY, read_json, trim
+from . import remote, timers
+from ...core import DAY, read_json, trim
 
 PROJECTS = os.path.realpath(os.path.expanduser('~/.claude/projects'))
 ARCHIVE = os.path.realpath(os.path.expanduser('~/.claude/archive'))
-sessions, statuses, repos = {}, {}, {}
+sessions, repos = {}, {}
 
 
 def repo_of(cwd):
@@ -184,10 +184,16 @@ def archived():
   return out
 
 
-def agents_json():
-  'The /_agents body.  Hold cond.'
+def ghost(s):
+  'An ended session that never wrote a transcript, e.g. a CLI started only to ask it something.'
+  return s['state'] == 'ended' and not s.get('keep') and not os.path.exists(s['path'])
+
+
+def listing():
+  'Sessions and archived sessions for /_agents.  Hold cond.'
   now, arch = time.time(), archived()
   cut, ids = now - DAY, {a['id'] for a in arch}
+  for s in [s for s in sessions.values() if ghost(s)]: del sessions[s['id']]
   live = [s for s in sessions.values() if s['id'] not in ids and
     (cut < s['last'] or s.get('keep') or any(cut < a['last'] for a in s['agents'].values()))]
   # A cwd's durable jobs go to its latest open session, unless a session has them
@@ -201,8 +207,7 @@ def agents_json():
       if owner.get(s['cwd']) is s else {}
     out.append(dict(s, agents = [a for a in s['agents'].values() if cut < a['last']],
       timers = timers.listing(now, s['timers'], extra)))
-  return json.dumps(dict(sessions = out, archived = arch, status = statuses, **usage.state(),
-    remote = remote.enabled, mine = sorted(remote.mine)))
+  return dict(sessions = out, archived = arch, mine = sorted(remote.mine))
 
 
 def records(data):

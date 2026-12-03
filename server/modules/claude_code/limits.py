@@ -1,7 +1,8 @@
-'Plan usage: limits from Anthropic, token totals from transcripts, context windows.'
+'Plan limits from Anthropic, token totals from transcripts, context windows.'
 from datetime import datetime
 import glob, json, os, time, urllib.request
-from .core import DAY, bump, cond, read_json
+from . import key
+from ...core import DAY, bump, cond, read_json
 
 PROJECTS = os.path.realpath(os.path.expanduser('~/.claude/projects'))
 CREDENTIALS = os.path.expanduser('~/.claude/.credentials.json')
@@ -9,7 +10,9 @@ CACHE = os.path.expanduser('~/.cache/jmpdsk-usage.json')  # survives restarts
 usage, windows, tokens = {}, {}, {}  # plan limits; context window by model; token totals
 
 
-def state(): return dict(usage = usage, windows = windows, tokens = tokens)
+def state():
+  'With an API key plan limits do not apply: token totals only.'
+  return dict(usage = {} if key.configured() else usage, windows = windows, tokens = tokens)
 
 
 def load_cache():
@@ -90,7 +93,7 @@ def fetch_limits():
 
 def limits_loop():
   while True:
-    limits = fetch_limits()
+    limits = None if key.configured() else fetch_limits()
     if limits is not None:
       with cond:
         usage.clear(); usage.update(limits = limits, updated = time.time())

@@ -1,20 +1,23 @@
-<!-- Model, effort and permission mode (prefs.js); "Other…" takes any model id -->
+<!-- Model, effort and permission mode of a module (prefs.js); "Other…" takes any model id -->
 <script setup>
 import {computed, ref, watch} from 'vue'
-import {prefs, models, loadModels, modelOf, EFFORTS, MODES} from '../lib/prefs.js'
+import {moduleOf} from '../lib/store.js'
+import {prefsOf, models, loadModels, modelOf, EFFORTS} from '../lib/prefs.js'
 
-const props = defineProps({model: String})  // the session's own model, if any
-loadModels()
+const props = defineProps({module: String, model: String})  // model: the session's own, if any
+const prefs = prefsOf(props.module)
+loadModels(props.module)
 
 // Known models, plus the session's model and any custom id in use
 const options = computed(() => {
-  const l = models.value.map(m => ({value: m.value, label: `${m.name} · ${m.model}`, tip: m.description}))
+  const l = (models[props.module] || []).map(m => ({value: m.value, label: `${m.name} · ${m.model}`, tip: m.description}))
   for (const v of [props.model, prefs.model]) if (v && !l.some(o => o.value === v || o.label.endsWith(v)))
     l.push({value: v, label: v, tip: 'Model id'})
   return l
 })
-const efforts = computed(() => modelOf(prefs.model)?.efforts || EFFORTS)
+const efforts = computed(() => modelOf(props.module, prefs.model)?.efforts || EFFORTS)
 watch(efforts, e => e.includes(prefs.effort) || (prefs.effort = e.at(-1)), {immediate: true})
+const modes = computed(() => moduleOf(props.module)?.modes || [])
 
 const pick = ref(prefs.model)
 watch(pick, v => {
@@ -34,8 +37,8 @@ watch(pick, v => {
     <label>Effort<select v-model="prefs.effort" name="effort">
       <option v-for="e in efforts" :key="e">{{ e }}</option>
     </select></label>
-    <label>Permissions<select v-model="prefs.mode" name="mode">
-      <option v-for="m in MODES" :key="m">{{ m }}</option>
+    <label v-if="modes.length">Permissions<select v-model="prefs.mode" name="mode">
+      <option v-for="m in modes" :key="m">{{ m }}</option>
     </select></label>
   </div>
 </template>

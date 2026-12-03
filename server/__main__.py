@@ -2,7 +2,7 @@
 the agents API over HTTPS, to holders of the token.  See API.md.  --remote
 needs the Agent SDK (.venv); bin/jmpdsk runs the server under it.'''
 import argparse, os, signal, sys, threading
-from . import agents, auth, remote, usage, workspace
+from . import auth, modules, workspace
 from .handler import Handler, Server
 
 parser = argparse.ArgumentParser(prog = 'jmpdsk', description = __doc__)
@@ -16,7 +16,7 @@ parser.add_argument('--cert', help = 'certificate (PEM); default: a self-signed 
 parser.add_argument('--key', help = "the certificate's key (PEM)")
 parser.add_argument('--http', action = 'store_true', help = 'plain HTTP, loopback only')
 parser.add_argument('--insecure', action = 'store_true', help = '--http on any address')
-parser.add_argument('--remote', action = 'store_true', help = 'drive Claude Code sessions')
+parser.add_argument('--remote', action = 'store_true', help = 'drive agent sessions')
 parser.add_argument('--new', action = 'store_true', help = 'token: replace it; signs everyone out')
 
 
@@ -42,13 +42,9 @@ def main(args):
     server.socket = auth.context(cert, key).wrap_socket(server.socket, server_side = True,
       do_handshake_on_connect = False)
     server.tls = True
-  if o.remote: remote.enable()
-  usage.load_cache()
-  agents.seed()
-  if remote.enabled: remote.load()
-  for f in (workspace.watch, usage.tokens_loop, usage.limits_loop):
-    threading.Thread(target = f, daemon = True).start()
-  print(line + (' (remote)' if remote.enabled else ''), flush = True)
+  modules.setup(o.remote)
+  threading.Thread(target = workspace.watch, daemon = True).start()
+  print(line + (' (remote)' if o.remote else ''), flush = True)
   # Session processes must not outlive the server: orphans keep taking
   # messages and edit files beside the next server's sessions
   if os.getpgrp() == os.getpid():

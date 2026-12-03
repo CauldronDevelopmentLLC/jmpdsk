@@ -3,6 +3,7 @@
 # Prints nothing and never fails the tool call.  bin/status and bin/statusline
 # post with "hook <path> <curl args>".  $JMPDSK_URL, else https://localhost:
 # $JMPDSK_PORT (8253); the self-signed cert.pem, if any, is the CA.
+[ -n "$JMPDSK_PROBE" ] && exit 0  # jmpdsk asking the CLI for its commands: no session
 d=${JMPDSK_CONFIG:-$HOME/.config/jmpdsk}
 if [ $# -gt 0 ]; then p=$1; shift; else p=_hook; set -- --data-binary @-; fi
 [ -f "$d/cert.pem" ] && ca=$d/cert.pem

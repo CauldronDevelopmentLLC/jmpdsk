@@ -10,12 +10,12 @@ approvals, the last error and the message queue.  Messages go out one at a
 time, when the session is idle, and are delivered once the transcript has
 them.  The queue survives restarts in QUEUE.'''
 import asyncio, collections, glob, json, os, threading, time, uuid
-from . import agents, workspace
-from .core import bump, cond, read_json, trim
+from . import agents, key
+from ...core import bump, cond, read_json, trim
 
 enabled = False
 loop = None
-runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: cwd -> CLI server info
+runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: (cwd, key?) -> CLI server info
 sent = {}  # qid -> transcript size when the message went out
 RECENT = 180  # a session active this recently may be open elsewhere
 QUEUE = os.path.expanduser('~/.cache/jmpdsk/queue.json')
@@ -52,6 +52,17 @@ def save():
   with open(QUEUE + '.tmp', 'w') as f:
     json.dump({sid: r['queue'] for sid, r in runs.items() if r['queue']}, f)
   os.replace(QUEUE + '.tmp', QUEUE)
+
+
+MINE = os.path.join(os.path.dirname(QUEUE), 'mine.json')
+
+def own(sid):
+  'Sessions this server drove, kept across restarts: no "open elsewhere" warning for them.'
+  if sid in mine: return
+  mine.add(sid)
+  os.makedirs(os.path.dirname(MINE), exist_ok = True)
+  with open(MINE + '.tmp', 'w') as f: json.dump(sorted(mine), f)
+  os.replace(MINE + '.tmp', MINE)
 
 
 def said(prompt, rec):
@@ -157,16 +168,16 @@ def on_message(sid, r, m):
       if m.api_error_status: r['error'] += f' (HTTP {m.api_error_status})'
 
 
-async def connect(sid, opts):
+async def connect(sid, opts, env):
   'One long-lived client per session: background agents and timers live in it.'
   from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
   stderr = collections.deque(maxlen = 40)
-  c = ClaudeSDKClient(ClaudeAgentOptions(**opts, include_partial_messages = True,
+  c = ClaudeSDKClient(ClaudeAgentOptions(**opts, env = env, include_partial_messages = True,
     stderr = stderr.append, can_use_tool = lambda *a: can_use_tool(sid, *a)))
   await c.connect()
-  c.stderr, c.opts = stderr, opts
+  c.stderr, c.opts, c.env = stderr, opts, env
   info = await c.get_server_info()
-  if info: infos[opts['cwd']] = info
+  if info: infos[opts['cwd'], bool(env)] = info
   clients[sid] = c
   tasks[sid] = asyncio.ensure_future(read(sid, c))
   return c
@@ -231,11 +242,11 @@ def done(sid):
 async def turn(sid, m, opts):
   r = runs[sid]
   try:
-    c = clients.get(sid)
-    if c and c.opts.get('effort') != opts.get('effort'):
-      await disconnect(sid)  # effort has no setter: a new client takes it
+    c, env = clients.get(sid), key.env()
+    if c and (c.opts.get('effort') != opts.get('effort') or c.env != env):
+      await disconnect(sid)  # effort and the API key have no setter: a new client takes them
       c = None
-    if not c: c = await connect(sid, opts)
+    if not c: c = await connect(sid, opts, env)
     else:
       if opts.get('model') and opts['model'] != c.opts.get('model'): await c.set_model(opts['model'])
       if opts.get('permission_mode') != c.opts.get('permission_mode'):
@@ -288,7 +299,7 @@ def pump(sid):
   m['state'] = 'sending'
   try: sent[m['qid']] = os.path.getsize(s['path'])
   except OSError: sent[m['qid']] = 0
-  mine.add(sid)
+  own(sid)
   s['state'] = 'working'
   # A new session's first message creates it
   opts = dict(m['opts'], **{'resume' if os.path.exists(s['path']) else 'session_id': sid})
@@ -301,7 +312,7 @@ def enqueue(sid, prompt, opts):
   m = dict(qid = str(uuid.uuid4()), prompt = prompt, opts = opts, created = time.time(),
     state = 'queued', error = None)
   run(sid)['queue'].append(m)
-  mine.add(sid)
+  own(sid)
   pump(sid)
   save()
   changed()
@@ -310,6 +321,7 @@ def enqueue(sid, prompt, opts):
 
 def load():
   'Queue again what was not delivered before a restart.  After agents.seed().'
+  mine.update(read_json(MINE) or [])
   with cond:
     for sid, q in read_json(QUEUE).items():
       if sid not in agents.sessions:  # new, or older than a day
@@ -438,7 +450,13 @@ def archive(q):
   if sid in clients: asyncio.run_coroutine_threadsafe(disconnect(sid), loop).result(15)
   with cond:
     s = agents.sessions.get(sid)
-    if not s or not os.path.exists(s['path']): return 404, dict(error = 'Unknown session')
+    if not s: return 404, dict(error = 'Unknown session')
+    if not os.path.exists(s['path']):  # never written: nothing to keep
+      del agents.sessions[sid]
+      runs.pop(sid, None)
+      save()
+      changed(True)
+      return 200, {}
     path = os.path.realpath(s['path'])
     if not path.startswith(agents.PROJECTS + '/'): return 400, dict(error = 'Not in ~/.claude/projects')
     move(path, os.path.join(agents.ARCHIVE, os.path.relpath(path, agents.PROJECTS)))
@@ -466,17 +484,19 @@ def restore(q):
 
 
 def info(cwd):
-  # The CLI's server info for a directory (commands, models), without a model call
-  if cwd not in infos:
+  '''The CLI's server info for a directory (commands, models), without a model
+  call.  JMPDSK_PROBE keeps bin/hook from listing the probe as a session.'''
+  env = key.env()
+  if (cwd, bool(env)) not in infos:
     async def fetch():
       from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
-      c = ClaudeSDKClient(ClaudeAgentOptions(cwd = cwd))
+      c = ClaudeSDKClient(ClaudeAgentOptions(cwd = cwd, env = dict(env, JMPDSK_PROBE = '1')))
       try:
         await c.connect()
         return await c.get_server_info() or {}
       finally: await c.disconnect()
-    infos[cwd] = asyncio.run_coroutine_threadsafe(fetch(), loop).result(30)
-  return infos[cwd]
+    infos[cwd, bool(env)] = asyncio.run_coroutine_threadsafe(fetch(), loop).result(30)
+  return infos[cwd, bool(env)]
 
 
 def slash_commands(cwd):
@@ -489,15 +509,6 @@ def models(cwd):
   return [dict(value = m['value'], model = m.get('resolvedModel', ''), name = m.get('displayName', ''),
     description = m.get('description', ''), efforts = m.get('supportedEffortLevels', []))
     for m in info(cwd).get('models', [])]
-
-
-def dirs():
-  root = workspace.projects
-  return sorted(os.path.join(root, d) for d in os.listdir(root)
-    if not d.startswith('.') and os.path.isdir(os.path.join(root, d)))
-
-
-def state_json(): return json.dumps(runs)
 
 
 POST = dict(send = send, new = new, cancel = cancel, retry = retry, answer = answer,

@@ -7,7 +7,7 @@ other than compact), or a "cost-state" record, which the CLI writes when a
 process ends.'''
 from datetime import datetime, timedelta
 import json, os, re, time
-from .core import DAY, read_json
+from ...core import DAY, read_json
 
 EXPIRE = 7 * DAY  # Claude Code's "Auto-expires after 7 days"
 

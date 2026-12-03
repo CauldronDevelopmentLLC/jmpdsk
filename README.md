@@ -52,6 +52,8 @@ else 8253. `bin/jmpdsk --help` lists all options.
 - `docs`: doc folders. Each one is served at its own path, e.g.
   `/camotics-online/docs/plan.html`. HTML files in subfolders are included.
 - `progress`: the one progress file, also served at `/_/progress.json`.
+- `modules`: agent modules and their settings (see Modules). Adding or
+  removing one needs a restart; settings apply at once.
 - `port`: needs a restart. All other edits apply at once.
 
 ## Claude Code settings
@@ -81,6 +83,28 @@ reports the context size and plan usage and prints a short line in the CLI.
 All send the token from `~/.config/jmpdsk/token` and fail silently when
 jmpdsk is not running. A hook gives up after 1 second and never blocks a
 tool call.
+
+## Modules
+
+Agents come from modules. Today there is one: Claude Code (`claude`), on by
+default. With more than one, the tree groups sessions by module.
+
+The Claude module can use a Claude API key instead of your Claude login,
+for the sessions jmpdsk starts (`--remote`). Name it in the workspace file:
+
+```json
+"modules": {"claude": {"api_key_env": "ANTHROPIC_API_KEY"}}
+"modules": {"claude": {"api_key_file": "~/.config/jmpdsk/anthropic-key"}}
+```
+
+- `api_key_env`: a variable in jmpdsk's environment.
+- `api_key_file`: a file holding only the key. Make it `chmod 600`.
+- `api_key`: the key itself. Then the workspace file holds a secret: make
+  it `chmod 600` and keep it out of git. Prefer the other two.
+
+With a key, the header shows token totals instead of the plan limit bars,
+and jmpdsk stops polling plan limits. Sessions started elsewhere (VS Code,
+a terminal) keep their own login. Without a key nothing changes.
 
 ## Using the app
 
@@ -140,6 +164,9 @@ tool access. Only holders of its token get in.
   `bypassPermissions`: Claude runs tools without asking.
 - Usage polling reads the Claude login token from
   `~/.claude/.credentials.json` and sends it only to `api.anthropic.com`.
+- A Claude API key (see Modules) is read fresh for each session and passed
+  only to the `claude` processes jmpdsk starts. It is never logged or
+  shown.
 
 # For agents
 
@@ -182,8 +209,13 @@ Then `<hr class="agent-divider">` and the agent detail, in this order:
 <div data-progress-all></div>           <!-- one row per project (front page) -->
 <div data-decisions-all></div>          <!-- open decisions of every doc -->
 <div data-agents></div>                 <!-- running agents; needs /_/agents.js -->
+<nav data-toc></nav>                    <!-- contents, first in <body> -->
 ```
 
+- Every doc has `<nav data-toc></nav>` first in `<body>` and no contents
+  code of its own. It lists the h2 headings, each with its h3s. Children of
+  the nav (e.g. filter buttons) stay above the list. `data-toc-skip` on an
+  element leaves its headings out.
 - Never draw progress with page-specific code. A page script may read
   `await window.PROGRESS` for text only.
 - Pages need the server; a `file://` page cannot fetch the JSON.
@@ -260,6 +292,12 @@ At every step of your work, post one line:
 ```
 
 The name is your task description. The agents page shows the last 5 lines.
+
+## Agent modules
+
+A new kind of agent (another vendor's CLI) is one new file in
+`server/modules/`. What it must provide is in API.md, "Modules". The app
+shows only the actions a module lists.
 
 ## Processes
 
