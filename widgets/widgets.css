@@ -1,0 +1,124 @@
+/* Shared widgets for all plan docs (widgets.js): the owner summary, the
+   agent-detail divider, progress bars, rows and charts.  Colors fall back to
+   the plan's palette; a doc may override any token. */
+:root {
+  --w-ok: var(--ok, #1f7a4a); --w-warn: var(--warn, #a86a00);
+  --w-surface: var(--surface, #fff); --w-sunk: var(--sunk, #e8ecf0);
+  --w-ink: var(--ink, #151a20); --w-muted: var(--muted, #56616d); --w-rule: var(--rule, #d3d9e0);
+  --w-saas: var(--c-saas, #2360b4); --w-app: var(--c-app, #c45a0e); --w-worker: var(--c-worker, #7044b5);
+  --w-cbang: var(--c-cbang, #2f7480); --w-store: var(--c-store, #8a6a12); --w-ext: var(--c-ext, #6f7780);
+  --w-sbx: var(--c-sbx, #a8325a);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --w-ok: var(--ok, #5cc48a); --w-warn: var(--warn, #e2b04a);
+    --w-surface: var(--surface, #171c22); --w-sunk: var(--sunk, #0b0e12);
+    --w-ink: var(--ink, #e3e8ed); --w-muted: var(--muted, #98a3af); --w-rule: var(--rule, #2a323b);
+    --w-saas: var(--c-saas, #6ea2f2); --w-app: var(--c-app, #f0964d); --w-worker: var(--c-worker, #ad8bf0);
+    --w-cbang: var(--c-cbang, #6fbcc6); --w-store: var(--c-store, #d4b45a); --w-ext: var(--c-ext, #9aa2ab);
+    --w-sbx: var(--c-sbx, #ec7fa0);
+  }
+}
+
+.owner-summary {
+  margin: 1.5rem 0; padding: 1rem 1.25rem;
+  border: 2px solid #2f7d6d; border-radius: 6px;
+  background: color-mix(in srgb, #2f7d6d 8%, transparent);
+  font-size: 1.05rem; line-height: 1.5; max-width: 60rem;
+}
+.owner-summary h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
+.owner-summary ul { margin: 0; padding-left: 1.2rem; }
+.owner-summary li { margin: .2rem 0; }
+.owner-summary .decide { color: #a5430f; }
+@media (prefers-color-scheme: dark) { .owner-summary .decide { color: #f0a06a; } }
+
+hr.agent-divider {
+  border: 0; border-top: 1px dashed currentColor; opacity: .7;
+  margin: 2.5rem 0 1.5rem; overflow: visible; text-align: center; height: 0;
+}
+hr.agent-divider::after {
+  content: "Agent detail \2014  the owner does not need to read below";
+  position: relative; top: -.75em; padding: 0 .75em;
+  background: var(--bg, Canvas); font-size: .85rem; letter-spacing: .03em;
+}
+
+/* progress.js: charts drawn from progress.json */
+.pg-head { display: flex; align-items: center; gap: 12px; margin: .5rem 0; }
+.pg-pill { justify-self: start; padding: 1px 8px; border-radius: 10px; font-size: .78rem;
+  background: color-mix(in srgb, currentColor 10%, transparent); white-space: nowrap; }
+/* One color per state: active blue, waiting amber, done green, stopped red,
+   ended or not started gray, report and idea purple */
+.pg-pill { --pc: var(--w-muted); background: color-mix(in srgb, var(--pc) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pc) 55%, transparent); }
+.pg-pill:is([data-s=building], [data-s=doing], [data-s=working], [data-s=running]) { --pc: var(--w-saas); }
+.pg-pill:is([data-s=paused], [data-s=idle]) { --pc: var(--w-warn); }
+.pg-pill:is([data-s=done], [data-s=finished]) { --pc: var(--w-ok); }
+.pg-pill[data-s=stopped] { --pc: var(--w-sbx); }
+.pg-pill:is([data-s=report], [data-s=idea]) { --pc: var(--w-worker); }
+.pg-barw { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 24rem; }
+.pg-bar { position: relative; flex: 1; height: 14px; border-radius: 4px;
+  background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
+.pg-bar i { position: absolute; inset: 0 auto 0 0; background: #2f7d6d; border-radius: 4px; }
+.pg-barw b { font: 500 11px ui-monospace, monospace; min-width: 3.2em; }
+.pg-items { border-collapse: collapse; font-size: .9rem; margin: .5rem 0 1rem; }
+.pg-items td { padding: 3px 10px 3px 0; vertical-align: top; }
+.pg-items td:first-child { font-family: ui-monospace, monospace; white-space: nowrap; }
+.pg-items tr[data-s=dropped] { opacity: .5; text-decoration: line-through; }
+.pg-note { opacity: .7; font-size: .85em; }
+.pg-all { display: grid; grid-template-columns: minmax(12rem, 18rem) 6.5rem minmax(8rem, 14rem) 1fr;
+  gap: 6px 14px; align-items: center; font-size: .92rem; }
+.pg-all .hd { font-weight: 600; opacity: .7; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; }
+.pg-all a { color: inherit; }
+.pg-next { opacity: .75; }
+@media (max-width: 760px) { .pg-all { grid-template-columns: 1fr 6rem; } .pg-next { grid-column: 1 / -1; } }
+.pg-title { font-size: 1.05rem; }
+.pg-items tr { scroll-margin: 40px; }
+.flash { box-shadow: inset 4px 0 0 var(--w-app); }
+
+/* Charts: the plan's lane and grid style */
+.pg-diagram { overflow-x: auto; margin: .25rem 0 1.5rem; }
+.pg-diagram svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.pg-diagram .lifeline { stroke: var(--w-rule); stroke-width: 1.5; stroke-dasharray: 3 4; }
+.pg-diagram .edge { stroke: var(--w-muted); stroke-width: 1.5; fill: none; }
+.pg-diagram .ah { fill: var(--w-muted); }
+.pg-diagram .lane-label { font: 600 12px var(--font-display, "Arial Narrow", sans-serif); letter-spacing: .06em; fill: var(--w-muted); text-transform: uppercase; }
+.lane-box { cursor: pointer; --lc: var(--w-ink); --lt: var(--w-sunk); }
+.lane-box[data-l="saas"] { --lc: var(--w-saas); --lt: color-mix(in srgb, var(--w-saas) 11%, var(--w-surface)); }
+.lane-box[data-l="app"] { --lc: var(--w-app); --lt: color-mix(in srgb, var(--w-app) 11%, var(--w-surface)); }
+.lane-box[data-l="worker"] { --lc: var(--w-worker); --lt: color-mix(in srgb, var(--w-worker) 11%, var(--w-surface)); }
+.lane-box[data-l="cbang"] { --lc: var(--w-cbang); --lt: color-mix(in srgb, var(--w-cbang) 11%, var(--w-surface)); }
+.lane-box[data-l="store"] { --lc: var(--w-store); --lt: color-mix(in srgb, var(--w-store) 11%, var(--w-surface)); }
+.lane-box[data-l="ext"] { --lc: var(--w-ext); --lt: color-mix(in srgb, var(--w-ext) 9%, var(--w-surface)); }
+.lane-box[data-l="sbx"] { --lc: var(--w-sbx); --lt: color-mix(in srgb, var(--w-sbx) 10%, var(--w-surface)); }
+.lane-box rect { fill: var(--lt); stroke: var(--lc); stroke-width: 1.5; }
+.lane-box.c0 rect { fill: var(--w-sunk); stroke: var(--w-ink); }
+.lane-box.opt rect { stroke-dasharray: 4 3; }
+.lane-box .bid { font: 600 12px var(--font-mono, ui-monospace, monospace); fill: var(--w-ink); }
+.lane-box .bname { font: 400 9.5px var(--font-mono, ui-monospace, monospace); fill: var(--w-muted); }
+.lane-box:hover rect, .lane-box:focus-visible rect { stroke-width: 2.5; }
+.lane-box:focus { outline: none; }
+.lane-box[data-s="doing"] rect { stroke: var(--w-warn); stroke-width: 2.5; }
+.lane-box[data-s="done"] rect { fill: var(--w-ok); stroke: var(--w-ok); }
+.lane-box[data-s="done"] text { fill: var(--w-surface); }
+.lane-box[data-s="dropped"] { opacity: .4; }
+
+/* Decisions */
+.dc-h { font-size: 1rem; margin: 1rem 0 .5rem; }
+.dc-open { padding: .6rem .9rem; margin: 0 0 .5rem; border: 1px solid var(--w-rule); border-left: 4px solid var(--w-warn); border-radius: 6px; max-width: 60rem; }
+.dc-q { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.dc-when, .dc-doc { font: 500 .78rem ui-monospace, monospace; padding: 1px 6px; border-radius: 4px; background: var(--w-sunk); color: var(--w-muted); }
+.dc-doc { margin-left: auto; text-decoration: none; }
+.dc-open p, .dc-open ul { margin: .35rem 0 0; font-size: .92rem; }
+.dc-rec { color: var(--w-ink); }
+.dc-none { opacity: .7; }
+.dc-scroll { overflow-x: auto; }
+.dc-table { border-collapse: collapse; font-size: .88rem; min-width: 760px; }
+.dc-table th { text-align: left; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; opacity: .7; padding: 4px 10px 4px 0; }
+.dc-table td { padding: 6px 10px 6px 0; border-top: 1px solid var(--w-rule); vertical-align: top; }
+.dc-table td:first-child { font-weight: 600; white-space: nowrap; }
+.dc-table td:last-child { opacity: .8; }
+.dc-date { font: 400 .75rem ui-monospace, monospace; opacity: .7; }
+
+/* Thin scrollbars on every doc page */
+* { scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--w-muted) 45%, transparent) transparent; }

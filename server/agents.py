@@ -1,0 +1,234 @@
+'''Claude Code sessions and agents, from hooks and transcripts.
+
+Hooks POST to /_hook, bin/status POSTs to /_status.  Archived sessions
+(~/.claude/archive/<project>/) are listed read-only.'''
+from datetime import datetime
+import glob, json, os, time
+from . import remote, timers, usage
+from .core import DAY, read_json, trim
+
+PROJECTS = os.path.realpath(os.path.expanduser('~/.claude/projects'))
+ARCHIVE = os.path.realpath(os.path.expanduser('~/.claude/archive'))
+sessions, statuses, repos = {}, {}, {}
+
+
+def repo_of(cwd):
+  if cwd not in repos:
+    d = cwd
+    while d != '/' and not os.path.exists(os.path.join(d, '.git')):
+      d = os.path.dirname(d)
+    repos[cwd] = os.path.basename(d if d != '/' else cwd)
+  return repos[cwd]
+
+
+def tail_info(path):
+  'cwd and title from the last 256 KiB of a session transcript.'
+  info = {}
+  try:
+    with open(path, 'rb') as f:
+      f.seek(max(0, os.path.getsize(path) - 262144))
+      lines = f.read().split(b'\n')[1:]
+  except OSError: lines = []
+  for line in reversed(lines):
+    try: r = json.loads(line)
+    except ValueError: continue
+    for k in ('cwd', 'customTitle', 'agentName', 'aiTitle'):
+      if k in r: info.setdefault(k, r[k])
+  info['title'] = info.get('customTitle') or info.get('agentName') or \
+    info.get('aiTitle') or ''
+  return info
+
+
+def context_of(path):
+  'Context tokens and model of the last model call in a transcript.'
+  try:
+    with open(path, 'rb') as f:
+      f.seek(max(0, os.path.getsize(path) - 131072))
+      lines = f.read().split(b'\n')[1:]
+  except OSError: return {}
+  for line in reversed(lines):
+    if b'"usage"' not in line: continue
+    try: m = json.loads(line).get('message') or {}
+    except ValueError: continue
+    u = m.get('usage') if isinstance(m, dict) else None
+    if u: return dict(model = m.get('model', ''), ctx = sum(u.get(k) or 0 for k in
+      ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')))
+  return {}
+
+
+def first_time(path):
+  'Time of the first record in a transcript'
+  try:
+    with open(path) as f: t = json.loads(f.readline()).get('timestamp')
+    return datetime.fromisoformat(t.replace('Z', '+00:00')).timestamp()
+  except Exception: return None
+
+
+def session(sid, path, t):
+  s = sessions.get(sid)
+  if s is None:
+    info = tail_info(path)
+    cwd = info.get('cwd', '')
+    s = sessions[sid] = dict(
+      id = sid, path = path, cwd = cwd, repo = repo_of(cwd) if cwd else '',
+      title = info['title'], started = t, last = t, state = 'idle',
+      tool = None, agents = {}, timers = {})
+  return s
+
+
+def agent_base(s, aid):
+  # An agent's files: subagents/agent-<id> or, in a workflow, subagents/workflows/<run>/
+  d = os.path.join(s['path'][:-6], 'subagents')
+  found = glob.glob(d + '/workflows/*/agent-' + aid + '.meta.json')
+  base = os.path.join(d, 'agent-' + aid)
+  return base if os.path.exists(base + '.meta.json') or not found else found[0][:-10]
+
+
+def agent(s, aid, t):
+  a = s['agents'].get(aid)
+  base = agent_base(s, aid)
+  if a is None:
+    a = s['agents'][aid] = dict(id = aid, path = base + '.jsonl', started = t,
+      last = t, finished = False, desc = '', type = '', tool = None)
+  if not a['desc']:
+    meta = read_json(base + '.meta.json')
+    a['desc'] = meta.get('description', a['desc'])
+    a['type'] = a['type'] or meta.get('agentType', '')
+  return a
+
+
+def on_hook(e):
+  ev, t, sid = e.get('hook_event_name'), time.time(), e.get('session_id')
+  path = e.get('transcript_path')
+  if not sid or not path: return
+  s = session(sid, os.path.expanduser(path), t)
+  if e.get('cwd') and not s['cwd']: s['cwd'], s['repo'] = e['cwd'], repo_of(e['cwd'])
+  aid = (e.get('agent_id') or '').removeprefix('agent-')
+  if aid and aid not in s['agents'] and ev != 'SubagentStart' and \
+    not os.path.exists(agent_base(s, aid) + '.meta.json'): aid = ''  # internal
+  if ev in ('SessionStart', 'SessionEnd'):
+    # Agents die with their session's process; they never send SubagentStop
+    for a in s['agents'].values():
+      if not a['finished']: a['stopped'], a['busy'] = True, None
+  x = agent(s, aid, t) if aid else s
+  x['last'] = t
+  if aid and ev != 'SessionStart': x['stopped'] = False
+  # A tool call between PreToolUse and PostToolUse: the agent waits on it
+  if ev == 'PreToolUse': x['busy'] = t
+  elif ev in ('PostToolUse', 'PostToolUseFailure', 'Stop', 'SubagentStop', 'SessionEnd'):
+    x['busy'] = None
+  if ev in ('PostToolUse', 'Stop', 'SubagentStop', 'SessionStart'):
+    x.update(context_of(x['path']))
+  if ev in ('PreToolUse', 'PostToolUse'):
+    x['tool'] = dict(name = e.get('tool_name'), input = trim(e.get('tool_input')))
+  if ev == 'PostToolUse':
+    timers.on_tool(s['timers'], e.get('tool_name'), e.get('tool_input'), e.get('tool_response'), t)
+  if aid:
+    x['finished'] = ev == 'SubagentStop'
+    if ev == 'SubagentStart': x['type'] = e.get('agent_type') or x['type']
+  states = dict(SessionStart = 'idle', Stop = 'idle', SessionEnd = 'ended')
+  if ev in states: s['state'] = states[ev]
+  elif not aid or s['state'] == 'ended': s['state'] = 'working'
+  if ev == 'SessionStart': s['started'] = t
+  if ev == 'SessionEnd': s['timers'].clear()
+  elif ev == 'SessionStart' and e.get('source') != 'compact': timers.process_ended(s['timers'])
+  if ev == 'Stop' and not s['title']:  # a new session gets its title later
+    s['title'] = tail_info(s['path'])['title']
+
+
+def seed():
+  'Rebuild the last 24 h of sessions, agents and live timers from ~/.claude/projects.'
+  now = time.time()
+  for path in glob.glob(PROJECTS + '/*/*.jsonl'):
+    t = os.path.getmtime(path)
+    agents = [(p, os.path.getmtime(p)) for p in
+      glob.glob(path[:-6] + '/subagents/agent-*.jsonl') +
+      glob.glob(path[:-6] + '/subagents/workflows/*/agent-*.jsonl')]
+    agents = [(p, at) for p, at in agents if now - DAY < at]
+    if t < now - DAY and not agents: continue
+    s = session(os.path.basename(path)[:-6], path, t)
+    s['started'] = first_time(path) or t
+    s['state'] = 'idle' if now - 3600 < t else 'ended'
+    s.update(context_of(path))
+    if s['state'] != 'ended': s['timers'] = timers.rebuild(path)
+    for p, at in agents:
+      a = agent(s, os.path.basename(p)[6:-6], at)
+      a['started'] = first_time(p) or at
+      a.update(context_of(p))
+      # Workflow agents' meta has no "finished"; quiet for 10 min counts as done
+      a['finished'] = read_json(p[:-6] + '.meta.json').get('finished', at < now - 600)
+      # Unfinished but silent for 10 min: most likely died with its session
+      a['stopped'] = not a['finished'] and at < now - 600
+
+
+archive_info = {}  # archived transcript path -> session info
+
+def archived():
+  'Every archived session, read again only when its file changes.'
+  out = []
+  for path in glob.glob(ARCHIVE + '/*/*.jsonl'):
+    t = os.path.getmtime(path)
+    a = archive_info.get(path)
+    if a is None or a['last'] != t:
+      info = tail_info(path)
+      cwd = info.get('cwd', '')
+      a = archive_info[path] = dict(id = os.path.basename(path)[:-6], path = path, cwd = cwd,
+        repo = repo_of(cwd) if cwd else '', title = info['title'],
+        started = first_time(path) or t, last = t, state = 'archived', agents = [])
+    out.append(a)
+  return out
+
+
+def agents_json():
+  'The /_agents body.  Hold cond.'
+  now, arch = time.time(), archived()
+  cut, ids = now - DAY, {a['id'] for a in arch}
+  live = [s for s in sessions.values() if s['id'] not in ids and
+    (cut < s['last'] or s.get('keep') or any(cut < a['last'] for a in s['agents'].values()))]
+  # A cwd's durable jobs go to its latest open session, unless a session has them
+  owner, have = {}, {j for s in live for j in s['timers']}
+  for s in live:
+    o = owner.get(s['cwd'])
+    if s['state'] != 'ended' and (o is None or o['last'] < s['last']): owner[s['cwd']] = s
+  out = []
+  for s in live:
+    extra = {k: j for k, j in timers.durable(s['cwd']).items() if k not in have} \
+      if owner.get(s['cwd']) is s else {}
+    out.append(dict(s, agents = [a for a in s['agents'].values() if cut < a['last']],
+      timers = timers.listing(now, s['timers'], extra)))
+  return json.dumps(dict(sessions = out, archived = arch, status = statuses, **usage.state(),
+    remote = remote.enabled, mine = sorted(remote.mine)))
+
+
+def records(data):
+  for line in data.splitlines():
+    try: r = json.loads(line)
+    except ValueError: continue
+    if r.get('type') == 'system' and r.get('subtype') == 'local_command':
+      # A slash command's output, shown as part of the user's command
+      yield dict(type = 'user', t = r.get('timestamp'), message = dict(content = r.get('content', '')))
+    elif r.get('type') in ('user', 'assistant') and not r.get('isMeta'):
+      out = dict(type = r['type'], t = r.get('timestamp'), message = trim(r.get('message'), 20000))
+      res = r.get('toolUseResult')
+      if isinstance(res, dict) and 'answers' in res:  # AskUserQuestion's answers
+        out['ask'] = dict(answers = res['answers'], annotations = res.get('annotations'))
+      yield out
+
+
+def read_log(path, offset):
+  '''User and assistant records from a transcript, from offset.  With
+  offset < 0, the last 200 records, read from up to 64 MiB of the tail.'''
+  path = os.path.realpath(path)
+  if not path.startswith((PROJECTS + '/', ARCHIVE + '/')) or not path.endswith('.jsonl'): return
+  with open(path, 'rb') as f:
+    size = os.fstat(f.fileno()).st_size
+    for n in ((4,) if 0 <= offset else (1, 4, 16, 64)):
+      start = min(offset, size) if 0 <= offset else max(0, size - (n << 20))
+      f.seek(start)
+      data = f.read(n << 20) + f.readline()  # whole lines
+      data = data[:data.rfind(b'\n') + 1]
+      end = start + len(data)
+      if offset < 0 and start: data = data[data.find(b'\n') + 1:]  # partial line
+      lines = list(records(data))
+      if 0 <= offset or 200 <= len(lines) or not start: break
+  return dict(offset = end, size = size, lines = lines[-200:] if offset < 0 else lines)

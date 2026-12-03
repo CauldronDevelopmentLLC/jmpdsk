@@ -1,0 +1,14 @@
+#!/bin/sh
+# Claude Code statusLine command: posts the status JSON (plan usage, context
+# window) to jmpdesk for the agents page, and prints a short status line.
+in=$(cat)
+printf '%s' "$in" | curl -s --max-time 1 -o /dev/null --data-binary @- \
+  "http://localhost:${JMPDESK_PORT:-8253}/_statusline" &
+printf '%s' "$in" | python3 -c '
+import json, sys
+d = json.load(sys.stdin); c = d.get("context_window") or {}; r = d.get("rate_limits") or {}
+out = [d.get("model", {}).get("display_name", "")]
+if c.get("used_percentage") is not None: out.append("ctx %d%%" % c["used_percentage"])
+for k, n in (("five_hour", "5h"), ("seven_day", "7d")):
+  if (r.get(k) or {}).get("used_percentage") is not None: out.append("%s %d%%" % (n, r[k]["used_percentage"]))
+print(" · ".join(x for x in out if x))'

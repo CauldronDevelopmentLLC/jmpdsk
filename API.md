@@ -69,9 +69,9 @@ POSTs `name`, `line` (form encoded) to `/_status`. Each answers an empty 200.
 ```json
 {"sessions": [{"id", "path", "cwd", "repo", "title", "started", "last",
    "state": "idle|working|ended", "tool": {"name", "input"} | null,
-   "model", "ctx", "keep"?, "timers": [...],
-   "agents": [{"id", "path", "started", "last", "finished", "desc", "type",
-     "tool", "model", "ctx"}]}],
+   "busy": epoch s | null, "model", "ctx", "keep"?, "timers": [...],
+   "agents": [{"id", "path", "started", "last", "finished", "stopped",
+     "desc", "type", "tool", "busy", "model", "ctx"}]}],
  "archived": [{"id", "path", "cwd", "repo", "title", "started", "last",
    "state": "archived", "agents": []}],
  "status": {"<name>": [[epoch s, "line"], ...]},   // last 5 per name
@@ -82,7 +82,10 @@ POSTs `name`, `line` (form encoded) to `/_status`. Each answers an empty 200.
  "remote": false, "mine": ["<session id>", ...]}
 ```
 
-Times are epoch seconds. Sessions: last 24 h, plus `keep` ones.
+Times are epoch seconds. Sessions: last 24 h, plus `keep` ones. `busy`: when
+the running tool call started (PreToolUse without PostToolUse yet).
+`stopped`: an unfinished agent that died with its session's process (a
+SessionStart or SessionEnd came, or it has been silent for 10 min at start).
 
 `timers`: the session's Claude Code scheduled jobs (CronCreate), sorted by
 `next`:
@@ -103,7 +106,11 @@ transcripts of the sessions it lists.
 ### GET /_log?path=<transcript>&offset=<n>
 
 `{offset, size, lines: [{type, t, message, ask?}]}`. `offset` < 0 (default):
-the last 200 records. Only `.jsonl` under `~/.claude/projects` or
+the last 200 records. User and assistant records, without `isMeta` ones. A
+`system` record with subtype `local_command` (a slash command's output, e.g.
+`/usage`) comes as `{type: "user", t, message: {content: "<text>"}}`; the
+text holds `<command-name>`, `<command-args>` or `<local-command-stdout>`
+tags. Only `.jsonl` under `~/.claude/projects` or
 `~/.claude/archive`.
 
 ### GET /_image?path=<file>
@@ -113,8 +120,12 @@ An image file under the projects folder or `/tmp/claude-<uid>/`.
 ## Remote mode (`--remote`)
 
 The server drives Claude Code sessions through the Claude Agent SDK
-(`.venv`; `bin/jmpdesk` re-runs itself under that Python). One SDK client
-(one `claude` process) per turn, at most one turn per session. Without
+(`.venv`; `bin/jmpdesk` re-runs itself under that Python). One long-lived
+SDK client (one `claude` process) per session: the first turn starts it and
+it stays until jmpdesk exits or the session is archived. Each new prompt goes
+to it. Background agents and timers live in that process, so their
+completions and timer fires start turns by themselves; those stream like any
+other turn. At most one turn per session runs at a time. Without
 `--remote` every `/_remote/*` path is 404. `/_remote/*` answers 403 unless
 `Host` is `localhost:<port>` or `127.0.0.1:<port>` and `Origin`, if sent, is
 `http://<Host>`.
@@ -150,7 +161,9 @@ while text streams), the first one on connect; `: ping` every 15 s:
   "stopping": false}}         // the owner pressed Stop
 ```
 
-- Run start: the entry appears or `running` turns `true` (`error` resets).
+- Run start: the entry appears or `running` turns `true` (`error` resets),
+  also for a turn the session starts by itself (an agent finished, a timer
+  fired).
 - Streaming: `partial` grows; the finished message comes from `/_log`; the
   server also bumps `agents`, so pages re-pull it.
 - Question asked: a new key in `asks` (the tool_use id). Answered or
@@ -163,7 +176,8 @@ Errors: `{"error": "..."}` with 400/404/409/500.
 
 - `/_remote/send` `{id, prompt, model?, effort?, mode?, force?}` → `{id}`.
   Resumes session `id` in its cwd. `model`: alias or id; `effort`: low,
-  medium, high, xhigh, max; `mode`: default, acceptEdits, plan, auto,
+  medium, high, xhigh, max (a new effort restarts the session's client,
+  which ends its background agents and timers); `mode`: default, acceptEdits, plan, auto,
   dontAsk, bypassPermissions (default bypassPermissions). 409
   `{"error": "A turn is running"}`. 409 `{"warn": "recent"}` when the
   session was not driven by this server and had a hook event or transcript
@@ -175,11 +189,11 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   labels joined with ", " for multiSelect, or the "Other" text; `notes` maps
   question text to a note. Tool approval: `{}` allows. `deny: true` declines
   a question or denies a tool. 404 when the ask is gone.
-- `/_remote/stop` `{id}` → `{}`. Interrupts the turn, denies open asks, and
-  after 5 s ends the turn's `claude` process if still running.
+- `/_remote/stop` `{id}` → `{}`. Interrupts the turn and denies open asks.
+  The client, its background agents and timers stay. 404 when no turn runs.
 - `/_remote/archive` `{id}` → `{}`. Moves `<id>.jsonl` and `<id>/` to
-  `~/.claude/archive/<project dir>/`. 409 while a turn runs; never
-  overwrites.
+  `~/.claude/archive/<project dir>/`. 409 while a turn runs; ends the
+  session's client first; never overwrites.
 - `/_remote/restore` `{id}` → `{}`. Moves an archived session back. 409 if
   the original path exists.
 
