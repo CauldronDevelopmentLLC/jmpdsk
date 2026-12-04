@@ -11,7 +11,9 @@ ID, NAME, DEFAULT = 'claude', 'Claude Code', True
 MODES = ['bypassPermissions', 'acceptEdits', 'default', 'plan', 'dontAsk']
 HOOKS = {'/_hook': agents.on_hook, '/_statusline': limits.on_statusline}
 POST = dict(remote.POST, login = login.login, logout = login.logout)
-GET = dict(commands = lambda q: remote.slash_commands(q['cwd']),
+GET = dict(remote.GET, commands = lambda q: remote.slash_commands(q['cwd']),
+  accounts = lambda q: dict(accounts = key.available(), default = key.default(),
+    current = remote.accounts.get(q.get('parent'))),
   models = lambda q: remote.models(q.get('cwd') or workspace.projects))
 listing, read_log, ask = agents.listing, agents.read_log, agents.on_ask
 

@@ -1,8 +1,8 @@
-'''Requests to the running server: jmpdsk hook, status and statusline, and
-those of jmpdsk artifact.  To $JMPDSK_URL, else https://localhost:
+'''Requests to the running server: jmpdsk hook, status, statusline, account
+and session, and those of jmpdsk artifact.  To $JMPDSK_URL, else https://localhost:
 $JMPDSK_PORT (8253), with the token; the self-signed cert.pem, if any, is
 the CA.'''
-import json, os, ssl, sys, urllib.request
+import argparse, json, os, ssl, sys, urllib.error, urllib.request
 from urllib.parse import urlencode
 from . import auth
 
@@ -17,6 +17,18 @@ def request(method, path, data = None, timeout = 10):
     headers = {'Authorization': 'Bearer ' + auth.token()})
   return urllib.request.build_opener(urllib.request.ProxyHandler({}),
     urllib.request.HTTPSHandler(context = ctx)).open(req, timeout = timeout)
+
+
+def call(method, path, body = None, timeout = 10):
+  'A request to the running server: (its URL, the JSON answer).  Exits on errors.'
+  url = base()
+  try:
+    with request(method, path, body and json.dumps(body).encode(), timeout) as r: return url, json.load(r)
+  except urllib.error.HTTPError as e:
+    try: msg = json.load(e)['error']
+    except (ValueError, KeyError): msg = f'{e.code} {e.reason}'
+    sys.exit('jmpdsk: ' + msg)
+  except urllib.error.URLError as e: sys.exit(f'jmpdsk: no server at {url} ({e.reason})')
 
 
 def post(path, data):
@@ -66,3 +78,55 @@ def statusline():
     print(' · '.join(x for x in out if x), flush = True)
   except (ValueError, AttributeError, TypeError): pass
   post('/_statusline', data)
+
+
+def remote(method, name, q):
+  'A remote action; its JSON answer.  Exits on errors.'
+  a = call(method, '/_remote/' + name + ('?' + urlencode(q) if method == 'GET' else ''),
+    q if method == 'POST' else None, 60)[1]
+  if a.get('error'): sys.exit('jmpdsk: ' + a['error'])
+  return a
+
+
+def poll(name, q, until):
+  'GET a long-poll remote action until until(answer).'
+  while True:
+    a = remote('GET', name, q)
+    if until(a): return a
+
+
+def cli(args):
+  '''jmpdsk account list; jmpdsk session new|wait: sessions on other accounts,
+  for agents.  Only when the owner asks.'''
+  parent = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
+  p = argparse.ArgumentParser(prog = 'jmpdsk', description = 'Accounts and sessions of the running '
+    'server (--remote).  Start sessions only when the owner asks.')
+  sub = p.add_subparsers(dest = 'what', required = True)
+  sub.add_parser('account').add_argument('cmd', choices = ['list'])
+  s = sub.add_parser('session').add_subparsers(dest = 'cmd', required = True)
+  n = s.add_parser('new', help = 'start a session; prints its id.  On another account than this '
+    "session's, the owner approves it first")
+  n.add_argument('prompt')
+  n.add_argument('--account', help = "default: this session's, else the default")
+  n.add_argument('--cwd', default = os.getcwd(), help = 'default: the current directory')
+  n.add_argument('--model')
+  n.add_argument('--effort')
+  s.add_parser('wait', help = 'wait for its turn to end; prints its last reply').add_argument('id')
+  o = p.parse_args(args)
+
+  if o.what == 'account':
+    a = remote('GET', 'accounts', dict(parent = parent))
+    for x in a['accounts']:
+      print(x + ''.join(f' ({k})' for k in ('default', 'current') if a[k] == x))
+  elif o.cmd == 'new':
+    q = {k: v for k, v in dict(parent = parent, prompt = o.prompt, account = o.account, cwd = o.cwd,
+      model = o.model, effort = o.effort).items() if v}
+    a = remote('POST', 'spawn', q)
+    if 'ask' in a:
+      print('waiting for the owner to approve', file = sys.stderr, flush = True)
+      a = poll('spawned', dict(ask = a['ask']), bool)
+    print(a['id'])
+  else:
+    a = poll('wait', dict(id = o.id), lambda a: not a['running'])
+    print(a['reply'])
+    if a['error']: sys.exit('jmpdsk: ' + a['error'])

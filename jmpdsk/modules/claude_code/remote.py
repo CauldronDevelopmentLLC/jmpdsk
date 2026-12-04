@@ -9,7 +9,8 @@ what the turn does now, the text streamed so far, open questions or tool
 approvals, the last error and the message queue.  Messages go out one at a
 time, when the session is idle, and are delivered once the transcript has
 them.  The queue survives restarts in QUEUE.  Each session runs on one
-account (key.py), kept in ACCOUNTS.'''
+account (key.py), kept in ACCOUNTS.  Agents start sessions too (spawn,
+jmpdsk session new) and wait for their replies.'''
 import asyncio, collections, glob, json, os, threading, time, uuid
 from . import agents, key, limits
 from ... import approvals, guide
@@ -19,6 +20,7 @@ enabled = False
 loop = None
 runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: (cwd, account) -> CLI server info
 accounts = {}  # session id -> account
+replies, spawns = {}, {}  # session id -> its last reply; spawn ask id -> new()'s answer
 sent = {}  # qid -> transcript size when the message went out
 RECENT = 180  # a session active this recently may be open elsewhere
 QUEUE = os.path.expanduser('~/.cache/jmpdsk/queue.json')
@@ -144,7 +146,7 @@ def doing(r, kind, **tool):
 
 
 def on_message(sid, r, m):
-  from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, ToolUseBlock, UserMessage
+  from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, TextBlock, ToolUseBlock, UserMessage
   if isinstance(m, StreamEvent):
     e, t = m.event, m.event.get('type')
     if m.parent_tool_use_id: return
@@ -169,6 +171,8 @@ def on_message(sid, r, m):
           r['partial'] = ''
           for b in m.content:
             if isinstance(b, ToolUseBlock): doing(r, 'tool', name = b.name, input = trim(b.input))
+          text = ''.join(b.text for b in m.content if isinstance(b, TextBlock))
+          if text: replies[sid] = text
         elif isinstance(m.content, list): doing(r, 'thinking')  # tool results went back
         check(sid)
       s = agents.sessions.get(sid)
@@ -393,6 +397,44 @@ def new(q):
     return enqueue(sid, q['prompt'], turn_options(q, cwd))
 
 
+def spawn(q):
+  '''A session an agent starts (jmpdsk session new) from session q["parent"].
+  On another account than its parent's, the owner approves it first: then
+  {ask}, and spawned() has the answer.'''
+  parent, cwd = q.get('parent'), os.path.realpath(os.path.expanduser(q['cwd']))
+  account = q.get('account') or accounts.get(parent) or key.default()
+  if not os.path.isdir(cwd): return 400, dict(error = 'No such directory')
+  if account not in key.available(): return 400, dict(error = 'No such account')
+  q = dict(q, cwd = cwd, account = account)
+  if account == accounts.get(parent): return new(q)
+  def resolve(allow, x):  # None: cancelled
+    spawns[aid] = new(q) if allow else (403, dict(error = x or 'Cancelled'))
+    bump('remote')
+  with cond: aid = approvals.add(parent, None, 'Start session', dict(account = account, cwd = cwd,
+    prompt = q['prompt']), f'Start a session on {account} in {cwd}', resolve = resolve)
+  return 200, dict(ask = aid)
+
+
+def spawned(q):
+  'The answer to a spawn ask: {} until the owner answers, else after POLL s; then new()\'s.'
+  aid = q['ask']
+  with cond:
+    cond.wait_for(lambda: aid in spawns or aid not in approvals.pending, approvals.POLL)
+    if aid in spawns: return spawns.pop(aid)[1]
+    return {} if aid in approvals.pending else dict(error = 'No such request')
+
+
+def wait(q):
+  '''A session's running, last reply and error, once its turn and queue are
+  done, else after POLL s.'''
+  sid, r = q['id'], run(q['id'])
+  busy = lambda: r['running'] or any(m['state'] in ('queued', 'sending') for m in r['queue'])
+  with cond:
+    if sid not in agents.sessions: return dict(error = 'Unknown session')
+    cond.wait_for(lambda: not busy(), approvals.POLL)
+    return dict(running = bool(busy()), reply = replies.get(sid, ''), error = r['error'])
+
+
 def queued(q, *states):
   'The message q names, if in one of states.  Hold cond.'
   return next((m for m in runs.get(q['id'], {}).get('queue', [])
@@ -541,4 +583,5 @@ def models(cwd):
 
 
 POST = dict(send = send, new = new, cancel = cancel, retry = retry, answer = answer,
-  stop = stop, archive = archive, restore = restore, account = account)
+  stop = stop, archive = archive, restore = restore, account = account, spawn = spawn)
+GET = dict(spawned = spawned, wait = wait)

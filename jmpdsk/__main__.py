@@ -7,11 +7,12 @@ from .handler import Handler, Server
 
 parser = argparse.ArgumentParser(prog = 'jmpdsk', description = __doc__)
 parser.add_argument('cmd', choices = ('serve', 'url', 'token', 'guide', 'artifact', 'hook',
-  'status', 'statusline'),
+  'status', 'statusline', 'account', 'session'),
   help = 'serve; url: print the URL to open; token: print the token; guide: print the agent '
   'guide; artifact: publish files and local web servers (jmpdsk artifact --help); hook: '
   'Claude Code hook command; status "<name>" "<line>": post a status line; statusline: '
-  'Claude Code statusLine command')
+  'Claude Code statusLine command; account, session: accounts and sessions of the server '
+  '(jmpdsk session --help)')
 parser.add_argument('workspace', nargs = '?', default = '~/projects/jmpdsk.json')
 parser.add_argument('--port', type = int, help = "default: the workspace's port, else 8253")
 parser.add_argument('--host', default = '127.0.0.1', help = 'address to listen on; 0.0.0.0: all')
@@ -27,6 +28,7 @@ parser.add_argument('--new', action = 'store_true', help = 'token: replace it; s
 def main(args = None):
   args = sys.argv[1:] if args is None else args
   if args[:1] == ['artifact']: return artifacts.cli(args[1:])
+  if args[:1] in (['account'], ['session']): return client.cli(args)
   if args[:1] in (['hook'], ['statusline']): return getattr(client, args[0])()
   if args[:1] == ['status']:
     if len(args) != 3: sys.exit('usage: jmpdsk status "<name>" "<line>"')

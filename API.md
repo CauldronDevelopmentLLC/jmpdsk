@@ -417,6 +417,11 @@ Errors: `{"error": "..."}` with 400/404/409/500.
 - `/_remote/new` `{cwd, prompt, module?, account?, model?, effort?, mode?}`
   → `{id, qid}`. A new session in directory `cwd`, on `account` (default:
   the module's `account`); it is in `sessions` at once.
+- `/_remote/spawn` `{parent, cwd, prompt, account?, model?, effort?}` → as
+  `new`, for agents (`jmpdsk session new`); `account` defaults to the
+  parent session's. On another account than the parent's (or one not
+  driven here) it asks the owner first, as tool `Start session`, and
+  returns `{ask}`: poll `/_remote/spawned`.
 - `/_remote/account` `{id, account}` → `{}`. Moves the session to another
   account. Ends its client, with its background agents and timers; the
   next turn starts one on the new account. 409 while a turn runs.
@@ -455,6 +460,13 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   `[{value, model, name, description, efforts}]`:
   the models the CLI offers (value: alias or id to send as `model`; model: the
   version it resolves to; efforts: supported effort levels). Same cache.
+- `/_remote/accounts?parent=<id>` → `{accounts, default, current}`: the
+  usable accounts, the default and session `parent`'s (null if none).
+- `/_remote/spawned?ask=<id>` → `{}` until the owner answers a spawn ask
+  (long poll, up to 25 s), then `new`'s answer, `{error}` when denied.
+- `/_remote/wait?id=<id>` → `{running, reply, error}` once the session's
+  turn ends and its queue is empty (long poll, up to 25 s). `reply`: its
+  last assistant text since this server started.
 
 ## Modules
 

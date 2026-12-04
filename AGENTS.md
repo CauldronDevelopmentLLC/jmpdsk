@@ -53,6 +53,21 @@ A tool call that needs permission (e.g. touching `~/.claude`, even in
 bypassPermissions mode) waits until the owner answers in jmpdsk. Do not
 retry around it. A denial may carry the owner's reason: follow it.
 
+## Sessions
+
+Start another session only when the owner asks for it. jmpdsk must run
+with `--remote`.
+
+```sh
+jmpdsk account list                  # usable accounts: default, current
+jmpdsk session new "<prompt>" [--account A] [--cwd D] [--model M] [--effort E]
+jmpdsk session wait <id>             # waits for its turn; prints its last reply
+```
+
+- `new` prints the session id. It runs on `--account`, else on yours.
+- On another account than yours, the owner approves it first: `new` waits.
+  A denial exits with the owner's reason: follow it.
+
 ## Processes
 
 Never kill a process you did not start. That includes the jmpdsk server.

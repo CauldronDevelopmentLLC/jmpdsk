@@ -100,7 +100,8 @@ default. With more than one, the tree groups sessions by module.
 
 ### Accounts and login
 
-Each session jmpdsk starts (`--remote`) runs on one account:
+Each session jmpdsk starts (`--remote`) runs on an account of its own;
+sessions on different accounts run side by side:
 
 - `subscription`: your Claude login (the CLI's, in `~/.claude`).
 - `api`: a Claude API key, billed per token.
@@ -111,6 +112,10 @@ model · effort · account button). The default is the subscription when
 logged in, else the first key. Switching restarts the session's Claude
 process, which ends its background agents and timers. Sessions started
 elsewhere (VS Code, a terminal) keep their own login.
+
+Agents can start sessions too, on any account, when you ask them to:
+`jmpdsk session new` (see AGENTS.md). One on another account than its
+parent's waits for your approval.
 
 Name the keys in the workspace file, one way each:
 

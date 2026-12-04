@@ -1,7 +1,7 @@
 '''Artifacts: files, folders and local web servers that agents publish, by
 Claude session.  Registered, not copied, in DIR/artifacts.json and served at
 /_a/<id>/.  cli() is the client side: jmpdsk artifact ...  See API.md.'''
-import argparse, json, os, re, sys, time, urllib.error
+import argparse, json, os, re, sys, time
 from itertools import chain, count
 from urllib.parse import unquote
 from . import auth, client
@@ -114,18 +114,6 @@ def urls_of(p):
   return out
 
 
-def call(method, path, body = None):
-  'A request to the running server: (its URL, the JSON answer).  Exits on errors.'
-  base = client.base()
-  try:
-    with client.request(method, path, body and json.dumps(body).encode()) as r: return base, json.load(r)
-  except urllib.error.HTTPError as e:
-    try: msg = json.load(e)['error']
-    except (ValueError, KeyError): msg = f'{e.code} {e.reason}'
-    sys.exit('jmpdsk: ' + msg)
-  except urllib.error.URLError as e: sys.exit(f'jmpdsk: no server at {base} ({e.reason})')
-
-
 def cli(args):
   p = argparse.ArgumentParser(prog = 'jmpdsk artifact', description = 'Publish files, folders and '
     'local web servers in jmpdsk, by Claude session.  Talks to the running server at $JMPDSK_URL, '
@@ -148,20 +136,20 @@ def cli(args):
   o = p.parse_args(args)
 
   if o.cmd == 'list':
-    for a in call('GET', '/_artifacts')[1]:
+    for a in client.call('GET', '/_artifacts')[1]:
       target = f'127.0.0.1:{a["port"]}{a["path"]}' if a['kind'] == 'proxy' else a['path']
       print('\t'.join((a['id'], a['kind'], a['session'], a['title'], target)))
-  elif o.cmd == 'remove': call('DELETE', '/_artifacts/' + o.id)
+  elif o.cmd == 'remove': client.call('DELETE', '/_artifacts/' + o.id)
   elif o.cmd == 'open': show_cli(o.id)
   else:
     q = dict(title = o.title, session = o.session)
     q.update(dict(path = os.path.abspath(o.path)) if o.cmd == 'add' else
       dict(name = o.name, port = o.port, path = o.path))
-    base, a = call('POST', '/_artifacts/' + o.cmd, q)
+    base, a = client.call('POST', '/_artifacts/' + o.cmd, q)
     print(a['id'], base + a['url'])
     if o.open: show_cli(a['id'])
 
 
 def show_cli(i):
-  n = call('POST', '/_artifacts/open', dict(id = i))[1]['windows']
+  n = client.call('POST', '/_artifacts/open', dict(id = i))[1]['windows']
   print(f'shown in {n} app window' + 's' * (n != 1) if n else 'no app window is open', file = sys.stderr)
