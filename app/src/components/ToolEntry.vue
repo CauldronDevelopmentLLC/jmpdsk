@@ -3,10 +3,10 @@
 <script setup>
 import {openDialog} from '../lib/dialog.js'
 import Pre from './Pre.vue'
-import QuestionsDialog from './QuestionsDialog.vue'
+import Questions from './Questions.vue'
 
 const props = defineProps({e: Object})
-const showAsk = () => openDialog(QuestionsDialog, {input: props.e.input, ask: props.e.ask})
+const showAsk = () => openDialog(Questions, {input: props.e.input, ask: props.e.ask, readonly: true})
 </script>
 
 <template>

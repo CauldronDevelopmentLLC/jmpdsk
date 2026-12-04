@@ -71,15 +71,8 @@ select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
   text-transform: uppercase; padding: 1px 8px; border-radius: 10px; color: var(--w-saas);
   background: color-mix(in srgb, var(--w-saas) 14%, transparent); }
 .ag-qt { font-size: 1rem; font-weight: 600; margin-bottom: 4px; }
-.ag-opt { display: flex; gap: 10px; padding: 8px 12px; border: 1px solid var(--w-rule); border-radius: 6px; }
-.ag-opt.pick { border-color: var(--w-saas); background: color-mix(in srgb, var(--w-saas) 10%, transparent);
-  box-shadow: inset 3px 0 0 var(--w-saas); }
-.ag-n { flex: none; width: 1.4rem; height: 1.4rem; border-radius: 50%; display: grid; place-items: center;
-  font-size: .75rem; color: var(--w-muted); border: 1px solid var(--w-rule); }
-.ag-opt.pick .ag-n { color: var(--w-surface); background: var(--w-saas); border-color: var(--w-saas); }
 .ag-ol { font-weight: 600; }
 .ag-od { color: var(--w-muted); font-size: .88rem; }
-.ag-opt pre { margin: 6px 0 0; white-space: pre-wrap; }
 .ag-note { font-size: .88rem; padding: 6px 10px; border-radius: 6px; background: var(--w-sunk); }
 
 /* Dialogs */
