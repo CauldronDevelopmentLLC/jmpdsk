@@ -11,7 +11,7 @@ const rows = computed(() => {
   const v = x.value
   if (!v) return []
   now.value  // ages follow the clock
-  return [['Repo', v.repo], ['Directory', v.cwd], v.agent && ['Session', v.session],
+  return [['Repo', v.repo], ['Directory', v.cwd], v.kind === 'agent' && ['Session', v.session],
     v.type && ['Type', v.type], ['Started', when(v.started)], ['Last event', when(v.last)],
     v.ctx && ['Context', `${kTok(v.ctx)} of ${kTok(windowOf(v))} tokens` +
       ` (${ctxPct(v).toFixed(0)}%)${v.model ? ', ' + v.model : ''}`],

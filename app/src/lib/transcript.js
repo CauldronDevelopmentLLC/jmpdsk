@@ -35,7 +35,7 @@ export function addRecord(L, r) {
       text: cmd ? [cmd[1], text.match(/<command-args>([^<]*)</)?.[1]].filter(Boolean).join(' ') : '',
       out: out && markdown(out[1].trim())}))  // e.g. /context prints markdown
     if (cls === 'user' && text.startsWith('<')) return
-    L.entries.push(cls === 'assistant' ? {k: 'msg', cls, html: markdown(text)} : {k: 'msg', cls, text})
+    L.entries.push(cls === 'assistant' ? {k: 'msg', cls, html: markdown(text)} : {k: 'msg', cls, text, uuid: r.uuid})
   }
   if (typeof c === 'string') return msg(r.type, c)
   for (const b of c || []) {

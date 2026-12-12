@@ -2,13 +2,13 @@
      deny here, questions and terminal prompts to open in their tab -->
 <script setup>
 import {reactive} from 'vue'
-import {waiting, now, answer} from '../lib/store.js'
+import {waiting, now, answer, openAsk} from '../lib/store.js'
 import {ago, shell} from '../lib/format.js'
-import {openItem} from '../lib/layout.js'
+import Icon from './Icon.vue'
 
 const emit = defineEmits(['done'])
 const reason = reactive({}), msg = reactive({}), busy = reactive({})
-const open = w => {openItem(w.target); emit('done')}
+const open = w => {openAsk(w); emit('done')}
 
 async function reply(w, body) {
   busy[w.id] = true
@@ -33,10 +33,10 @@ async function reply(w, body) {
         <template v-if="w.tool && w.tool !== 'AskUserQuestion'">
           <input v-model="reason[w.id]" class="reason" placeholder="Reason to deny (optional)">
           <button class="ag-btn" :disabled="busy[w.id]"
-            @click="reply(w, {deny: true, message: (reason[w.id] || '').trim()})">Deny</button>
-          <button class="ag-btn pri" :disabled="busy[w.id]" @click="reply(w, {})">Allow</button>
+            @click="reply(w, {deny: true, message: (reason[w.id] || '').trim()})"><Icon n="deny"/>Deny</button>
+          <button class="ag-btn pri" :disabled="busy[w.id]" @click="reply(w, {})"><Icon n="check"/>Allow</button>
         </template>
-        <button v-else class="ag-btn pri" @click="open(w)">{{ w.tool ? 'Answer' : 'Open' }}</button>
+        <button v-else class="ag-btn pri" @click="open(w)"><Icon :n="w.tool ? 'reply' : 'next'"/>{{ w.tool ? 'Answer' : 'Open' }}</button>
       </div>
     </section>
   </div>

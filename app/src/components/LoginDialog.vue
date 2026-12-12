@@ -3,14 +3,15 @@
 <script setup>
 import {ref} from 'vue'
 import {post} from '../lib/store.js'
-const props = defineProps({module: String})
+import Icon from './Icon.vue'
+const props = defineProps({agent: String})
 const emit = defineEmits(['done'])
 const url = ref(''), code = ref(''), error = ref(''), busy = ref(false)
 
 async function run(body) {
   busy.value = true
   error.value = ''
-  const res = await post('login', {module: props.module, ...body})
+  const res = await post('login', {agent: props.agent, ...body})
   busy.value = false
   error.value = res.error || ''
   return res
@@ -26,7 +27,7 @@ async function send() {
   else url.value = ''  // the CLI gave up: a new login needs a new URL
 }
 
-const cancel = () => post('login', {module: props.module, cancel: true}).then(() => emit('done'))
+const cancel = () => post('login', {agent: props.agent, cancel: true}).then(() => emit('done'))
 start()
 </script>
 
@@ -42,8 +43,8 @@ start()
     <p v-if="error" class="ag-msg err">{{ error }}</p>
     <div class="ag-btns">
       <span v-if="busy && url" class="ag-mut">Logging in…</span>
-      <button type="button" class="ag-btn" @click="cancel">Cancel</button>
-      <button class="ag-btn pri" :disabled="busy">{{ url ? 'Log in' : 'Try again' }}</button>
+      <button type="button" class="ag-btn" @click="cancel"><Icon n="x"/>Cancel</button>
+      <button class="ag-btn pri" :disabled="busy"><Icon :n="url ? 'login' : 'reload'"/>{{ url ? 'Log in' : 'Try again' }}</button>
     </div>
   </form>
 </template>

@@ -1,16 +1,21 @@
-<!-- Settings for messages sent from this browser and, with account, session id's account -->
+<!-- Session id's model, effort, permission mode and account -->
 <script setup>
-import {ref} from 'vue'
+import {reactive, ref} from 'vue'
 import OptsPicker from './OptsPicker.vue'
 import {post} from '../lib/store.js'
 import {confirm, fail} from '../lib/dialog.js'
 import {accountLabel} from '../lib/prefs.js'
-const props = defineProps({module: String, model: String, id: String, account: String})
+import Icon from './Icon.vue'
+const props = defineProps({agent: String, model: String, id: String, account: String, opts: Object})
 const emit = defineEmits(['done'])
-const account = ref(props.account)
+const account = ref(props.account), opts = reactive({...props.opts})
 
 async function done() {
   emit('done')
+  if (['model', 'effort', 'mode'].some(k => opts[k] !== props.opts[k])) {
+    const res = await post('settings', {id: props.id, ...opts})
+    if (res.error) return fail(res.error)
+  }
   const a = account.value
   if (!a || a === props.account || !await confirm(`Switch this session to ${accountLabel(a)}? ` +
     'Its Claude process restarts: its background agents and timers end.', 'Switch')) return
@@ -21,8 +26,8 @@ async function done() {
 
 <template>
   <form class="ag-form" @submit.prevent="done">
-    <h3>Message settings</h3>
-    <OptsPicker :module="module" :model="model" v-model:account="account"/>
-    <div class="ag-btns"><button class="ag-btn pri">Done</button></div>
+    <h3>Session settings</h3>
+    <OptsPicker :agent="agent" :model="model" v-model="opts" v-model:account="account"/>
+    <div class="ag-btns"><button class="ag-btn pri"><Icon n="check"/>Done</button></div>
   </form>
 </template>

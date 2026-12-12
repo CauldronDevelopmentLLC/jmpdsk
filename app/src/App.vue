@@ -1,10 +1,14 @@
 <!-- Usage across the top; the tree on the left; 1 to 3 tab groups -->
 <script setup>
 import {ref, watchEffect} from 'vue'
-import {connect, workspace, pageTitle, notifyWaiting} from './lib/store.js'
-import {layout, openItem} from './lib/layout.js'
+import {connect, workspace, pageTitle, notifyWaiting, openAsk, iconDot} from './lib/store.js'
+import {layout, openItem, selTab} from './lib/layout.js'
+import {zoomKeys} from './lib/zoom.js'
 import {openDialog} from './lib/dialog.js'
+import {watchClosed} from './lib/terminal.js'
 import UsageHeader from './components/UsageHeader.vue'
+import WaitingBanner from './components/WaitingBanner.vue'
+import CertBanner from './components/CertBanner.vue'
 import SidePanel from './components/SidePanel.vue'
 import TabGroup from './components/TabGroup.vue'
 import Grip from './components/Grip.vue'
@@ -12,7 +16,14 @@ import AppDialog from './components/AppDialog.vue'
 import ImageDialog from './components/ImageDialog.vue'
 
 connect(true)
-notifyWaiting(openItem)
+notifyWaiting(openAsk)
+watchClosed()
+iconDot()
+zoomKeys(el => {  // el's tab, else the active one
+  if (!el) return selTab(layout.groups[layout.active])
+  const id = +el.closest('[data-tab]')?.dataset.tab
+  return layout.groups.flatMap(g => g.tabs).find(t => t.id === id)
+})
 watchEffect(() => document.title = pageTitle(workspace.value.title || 'jmpdsk'))
 const groups = ref()
 
@@ -27,8 +38,14 @@ function resizeGroup(i, dx) {
   b.size -= d
 }
 
-// Image links in transcripts open in a dialog; this also keeps a summary from toggling
+// Image links in transcripts open in a dialog; this also keeps a summary from toggling.
+// Issue and doc references open their tab; with Ctrl, alone in a browser tab.
 function click(e) {
+  const r = e.target.closest('a.ag-ref')
+  if (r && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault()
+    return openItem(decodeURIComponent(r.hash.slice(6)))
+  }
   const a = e.target.closest('a.ag-img')
   if (!a) return
   e.preventDefault()
@@ -39,6 +56,8 @@ function click(e) {
 <template>
   <div class="app" @click="click">
     <UsageHeader/>
+    <CertBanner/>
+    <WaitingBanner/>
     <div class="body">
       <SidePanel :style="{width: layout.left + 'px'}"/>
       <Grip @move="resizeLeft"/>

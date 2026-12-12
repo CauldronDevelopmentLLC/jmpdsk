@@ -1,16 +1,19 @@
-<!-- Remote mode: the message box under a session's log.  Up and Down walk the
-     sent prompts; [/] lists the slash commands; typing "/" completes them. -->
+<!-- The message box under a session's log.  Up and Down walk the
+     sent prompts; [/] lists the slash commands; typing "/" completes them;
+     typing "#" searches issues and inserts a ref, "@" files and inserts a path. -->
 <script setup>
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
 import {runs, post, notes, can} from '../lib/store.js'
 import {confirm} from '../lib/dialog.js'
 import Icon from './Icon.vue'
-import {prefsOf, accountOf} from '../lib/prefs.js'
+import {optsOf, accountOf} from '../lib/prefs.js'
 import {openDialog} from '../lib/dialog.js'
 import SettingsDialog from './SettingsDialog.vue'
+import PickList from './PickList.vue'
+import {usePicker, issueSource, fileSource} from '../lib/picker.js'
 
 const props = defineProps({x: Object})
-const id = props.x.id, mod = props.x.module
+const id = props.x.id, mod = props.x.agent
 const ta = ref(), text = ref(drafts.get(id) || '')
 const cmdsOpen = ref(false), cmds = ref(null)
 const r = computed(() => runs.value[id] || {})
@@ -31,16 +34,6 @@ watch(text, v => {
 onMounted(grow)
 
 function key(e) {
-  const m = matches.value
-  if (m.length) {  // the completion list takes the arrow, Tab, Enter and Escape keys
-    const k = {ArrowDown: 1, ArrowUp: -1}[e.key]
-    if (k) {e.preventDefault(); return acSel.value = (acSel.value + k + m.length) % m.length}
-    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-      e.preventDefault()
-      return complete(m[acSel.value].name)
-    }
-    if (e.key === 'Escape') return acOff.value = true
-  }
   if (e.key === 'Escape') cmdsOpen.value = false
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {e.preventDefault(); return send()}
   const h = hist(), t = ta.value, n = text.value.length, s = t.selectionStart, f = t.selectionEnd
@@ -59,7 +52,7 @@ function key(e) {
 async function send(force) {
   const prompt = text.value.trim()
   if (!prompt) return
-  const res = await post('send', {id, prompt, ...prefsOf(mod), force})
+  const res = await post('send', {id, prompt, ...optsOf(props.x), force})
   if (res.warn === 'recent') return await confirm('This session was active in the last ' +
     '3 minutes. It may be open in VS Code; messages can mix. Send anyway?', 'Send') && send(true)
   if (res.error) return notes[id] = res.error
@@ -75,7 +68,7 @@ const stop = () => post('stop', {id}).then(res => res.error && (notes[id] = res.
 
 async function loadCmds() {
   const k = mod + ':' + props.x.cwd
-  const list = await (commands[k] ||= fetch(`/_remote/commands?module=${mod}&cwd=` + encodeURIComponent(props.x.cwd))
+  const list = await (commands[k] ||= fetch(`/_remote/commands?agent=${mod}&cwd=` + encodeURIComponent(props.x.cwd))
     .then(r => r.ok ? r.json() : {error: `${r.status} ${r.statusText}`}).catch(e => ({error: e.message})))
   if (list.error) delete commands[k]
   cmds.value = list
@@ -90,31 +83,20 @@ async function toggleCmds() {
 
 // Typing "/name" at the start of a line (no space yet) completes: names starting with what was
 // typed, recent ones first, then names that contain it
-const caret = ref(0)
-const lineStart = () => text.value.lastIndexOf('\n', caret.value - 1) + 1
-const typed = computed(() => text.value.slice(lineStart(), caret.value).match(/^\/([\w:-]*)$/)?.[1])
-const track = () => caret.value = ta.value.selectionEnd
-const acSel = ref(0), acOff = ref(false)
-watch(typed, v => {
-  acSel.value = 0
-  acOff.value = false
-  if (v !== undefined && !Array.isArray(cmds.value) && can(mod, 'commands')) loadCmds()
-})
-const matches = computed(() => {
-  const q = typed.value?.toLowerCase()
-  if (q === undefined || acOff.value || !Array.isArray(cmds.value)) return []
+const slash = {re: /(?<=^|\n)\/([\w:-]*)$/, async find(q) {
+  if (!can(mod, 'commands')) return []
+  if (!Array.isArray(cmds.value)) await loadCmds()
+  if (!Array.isArray(cmds.value)) return []
+  q = q.toLowerCase()
   const r = recent(), rank = m => {
     const i = r.indexOf(m.name)
     return (m.name.toLowerCase().startsWith(q) ? 0 : 2) + (i < 0 ? 1 : i / 10)
   }
   return cmds.value.filter(m => m.name.toLowerCase().includes(q))
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).slice(0, 12)
-})
-function complete(name) {
-  const a = lineStart(), b = caret.value, at = a + name.length + 2
-  text.value = text.value.slice(0, a) + `/${name} ` + text.value.slice(b)
-  nextTick(() => {ta.value.focus(); ta.value.setSelectionRange(at, at); track()})
-}
+    .map(m => ({key: m.name, b: '/' + m.name, m: m.hint, d: m.description, ins: `/${m.name} `}))
+}}
+const pk = usePicker(text, ta, [slash, issueSource(props.x.repo), fileSource(props.x.repo)])
 
 // The five most recently used commands first, then all of them by name
 const recent = () => JSON.parse(localStorage.getItem(RECENT) || localStorage.getItem('jmpdesk-recent-cmds') || '[]')
@@ -140,13 +122,14 @@ onUnmounted(() => removeEventListener('click', away))
 
 <script>
 const drafts = new Map()  // per session, across tabs
-const commands = {}       // module:cwd -> promise of the slash command list
+export const setDraft = (id, text) => drafts.set(id, text)
+const commands = {}       // agent:cwd -> promise of the slash command list
 const RECENT = 'jmpdsk-recent-cmds'  // last 5 slash commands sent, newest first
 </script>
 
 <template>
   <div class="in">
-    <div v-if="cmdsOpen" class="cmds">
+    <div v-if="cmdsOpen" class="ag-pop cmds">
       <p v-if="!cmds" class="ag-mut">Loading…</p>
       <p v-else-if="cmds.error" class="ag-msg err">{{ cmds.error }}</p>
       <p v-else-if="!cmds.length" class="ag-mut">No commands.</p>
@@ -161,24 +144,18 @@ const RECENT = 'jmpdsk-recent-cmds'  // last 5 slash commands sent, newest first
         </template>
       </template>
     </div>
-    <div v-if="matches.length" class="cmds ac">
-      <button v-for="(m, i) in matches" :key="m.name" :class="{sel: i === acSel}"
-          @mousedown.prevent="complete(m.name)" @mousemove="acSel = i">
-        <b>/{{ m.name }}</b> <span class="ag-mut">{{ m.hint }}</span>
-        <div v-if="m.description" class="ag-od">{{ m.description }}</div>
-      </button>
-    </div>
+    <PickList :p="pk"/>
     <textarea ref="ta" v-model="text" rows="1" placeholder="Message: Enter sends, Shift+Enter adds a line"
-      @keydown="key" @input="track" @keyup="track" @click="track"></textarea>
+      @keydown="key"></textarea>
     <div class="bar">
       <button v-if="can(mod, 'commands')" class="ag-icon cmdbtn" title="Slash commands" @click="toggleCmds">
         <Icon n="cmd"/></button>
       <button v-if="can(mod, 'models')" class="ag-icon" title="Model, effort and permissions"
-        @click="openDialog(SettingsDialog, {module: mod, model: x.model, id, account: accountOf(x)})"><Icon n="settings"/></button>
+        @click="openDialog(SettingsDialog, {agent: mod, model: x.model, id, account: accountOf(x), opts: optsOf(x)})"><Icon n="settings"/></button>
       <span class="run" :class="{err}" :data-s="r.running && !err ? 'run' : ''">
         {{ err || (r.running ? r.stopping ? 'Stopping…' : 'Running…' : '') }}</span>
-      <button v-if="r.running && can(mod, 'stop')" class="ag-btn stop" :disabled="r.stopping" @click="stop">Stop</button>
-      <button class="ag-btn pri" @click="send()">Send</button>
+      <button v-if="r.running && can(mod, 'stop')" class="ag-btn stop" :disabled="r.stopping" @click="stop"><Icon n="stop"/>Stop</button>
+      <button class="ag-btn pri" @click="send()"><Icon n="send"/>Send</button>
     </div>
   </div>
 </template>
@@ -195,13 +172,6 @@ textarea { resize: none; border: 0; outline: 0; padding: 2px; background: none; 
 .run[data-s=run]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
   border-radius: 50%; background: var(--w-saas); animation: pulse .8s infinite alternate; }
 @keyframes pulse { to { opacity: .2; } }
-.cmds { position: absolute; bottom: 100%; left: 0; margin-bottom: 4px; width: min(36rem, 100%);
-  max-height: 50vh; overflow: auto; z-index: 5; background: var(--w-surface);
-  border: 1px solid var(--w-rule); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / .25); }
-.cmds button { display: block; width: 100%; padding: 4px 10px; border: 0; background: none;
-  color: inherit; font: inherit; font-size: .85rem; text-align: left; cursor: pointer; }
-.cmds button:hover, .cmds.ac button.sel { background: color-mix(in srgb, var(--w-saas) 14%, transparent); }
-.cmds.ac button:hover:not(.sel) { background: none; }
 .cmds p { margin: 6px 10px; }
 .cmds .cmdh { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--w-muted); }
 </style>

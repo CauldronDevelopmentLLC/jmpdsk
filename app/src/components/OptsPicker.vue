@@ -1,34 +1,42 @@
-<!-- Model, effort and permission mode of a module (prefs.js); "Other…" takes any model id.
-     With v-model:account, also the session's account. -->
+<!-- Model, effort and permission mode (v-model: {model, effort, mode}) of an agent's
+     session; "Other…" takes any model id.  With v-model:account, also its account. -->
 <script setup>
-import {computed, ref, watch} from 'vue'
-import {moduleOf} from '../lib/store.js'
-import {prefsOf, models, loadModels, modelOf, EFFORTS, accountLabel} from '../lib/prefs.js'
+import {computed, nextTick, ref, watch} from 'vue'
+import {agentOf} from '../lib/store.js'
+import {models, loadModels, modelOf, EFFORTS, accountLabel} from '../lib/prefs.js'
 
-const props = defineProps({module: String, model: String})  // model: the session's own, if any
+const props = defineProps({agent: String, model: String})  // model: the session's own, if any
+const prefs = defineModel({type: Object, required: true})
 const account = defineModel('account')
-const accounts = computed(() => [...new Set([...moduleOf(props.module)?.accounts || [], account.value])])
-const prefs = prefsOf(props.module)
-loadModels(props.module)
+const accounts = computed(() => [...new Set([...agentOf(props.agent)?.accounts || [], account.value])])
+loadModels(props.agent)
 
 // Known models, plus the session's model and any custom id in use
 const options = computed(() => {
-  const l = (models[props.module] || []).map(m => ({value: m.value, label: `${m.name} · ${m.model}`, tip: m.description}))
-  for (const v of [props.model, prefs.model]) if (v && !l.some(o => o.value === v || o.label.endsWith(v)))
+  const l = (models[props.agent] || []).map(m => ({value: m.value, label: `${m.name} · ${m.model}`, tip: m.description}))
+  for (const v of [props.model, prefs.value.model]) if (v && !l.some(o => o.value === v || o.label.endsWith(v)))
     l.push({value: v, label: v, tip: 'Model id'})
   return l
 })
-const efforts = computed(() => modelOf(props.module, prefs.model)?.efforts || EFFORTS)
-watch(efforts, e => e.includes(prefs.effort) || (prefs.effort = e.at(-1)), {immediate: true})
-const modes = computed(() => moduleOf(props.module)?.modes || [])
+const efforts = computed(() => modelOf(props.agent, prefs.value.model)?.efforts || EFFORTS)
+// An effort the model lacks becomes its highest; unset stays the CLI's default
+watch(efforts, e => !prefs.value.effort || e.includes(prefs.value.effort) || (prefs.value.effort = e.at(-1)),
+  {immediate: true})
+const modes = computed(() => agentOf(props.agent)?.modes || [])
 
-const pick = ref(prefs.model)
-watch(pick, v => {
-  if (v !== '…') return prefs.model = v
-  const id = prompt('Model id (e.g. claude-opus-4-1 or claude-sonnet-5-5)', '')?.trim()
-  if (id) prefs.model = id
-  pick.value = prefs.model
+// Other…: a field for the id, set on Enter or leaving it; empty keeps the model
+const pick = ref(prefs.value.model), other = ref(''), otherEl = ref()
+watch(pick, async v => {
+  if (v !== '…') return prefs.value.model = v
+  await nextTick()
+  otherEl.value.focus()
 })
+function setOther() {
+  const id = other.value.trim()
+  if (id) prefs.value.model = id
+  pick.value = prefs.value.model
+  other.value = ''
+}
 </script>
 
 <template>
@@ -40,6 +48,9 @@ watch(pick, v => {
       <option v-for="o in options" :key="o.value" :value="o.value" :title="o.tip">{{ o.label }}</option>
       <option value="…">Other…</option>
     </select></label>
+    <label v-if="pick === '…'"><span></span><input ref="otherEl" v-model="other" name="model-id"
+      placeholder="Model id, e.g. anthropic/claude-opus-5.5" @keydown.enter.prevent="setOther"
+      @keydown.esc.prevent.stop="other = ''; setOther()" @blur="setOther"></label>
     <label>Effort<select v-model="prefs.effort" name="effort">
       <option v-for="e in efforts" :key="e">{{ e }}</option>
     </select></label>

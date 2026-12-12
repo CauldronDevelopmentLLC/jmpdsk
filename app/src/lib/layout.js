@@ -1,6 +1,7 @@
 // The whole layout, remembered in this browser: left panel, tree expansion,
 // tab groups with their tabs, locks and sizes.  A tab shows one item: an
-// agent or session id, "timers:<session id>" or "doc:<url>"; null when empty.
+// agent or session id, "timers:<session id>" or "file:<repo>/<path>" (any
+// #L10-L20 lines are a place in the same item); null when empty.
 // A tab's home is the group it was opened in or last dragged to.
 import {reactive, watch} from 'vue'
 
@@ -10,9 +11,12 @@ const fresh = () => ({left: 288, open: {agents: true, docs: true}, hideDone: fal
   groups: [group()], active: 0, next: 1})
 
 function load() {
-  // Layouts saved under the old name (jmpdesk) carry over
-  try {return {...fresh(), ...JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem('jmpdesk-layout'))}}
-  catch {return fresh()}
+  // Layouts saved under the old name (jmpdesk) carry over; their "doc:/<repo>/<path>" items are files
+  try {
+    const l = {...fresh(), ...JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem('jmpdesk-layout'))}
+    for (const t of l.groups.flatMap(g => g.tabs)) if (t.item?.startsWith('doc:/')) t.item = 'file:' + t.item.slice(5)
+    return l
+  } catch {return fresh()}
 }
 
 export const layout = reactive(load())
@@ -25,10 +29,11 @@ export function select(gi, t) {
   layout.groups[gi].sel = t.id
 }
 
-export function addTab(gi, item = null) {
-  const t = {id: layout.next++, item, locked: false, home: gi}
-  layout.groups[gi].tabs.push(t)
-  select(gi, layout.groups[gi].tabs.at(-1))
+export function addTab(gi, item) {
+  // Next to the group's current tab, else at the end
+  const g = layout.groups[gi], i = g.tabs.findIndex(x => x.id === g.sel), at = i < 0 ? g.tabs.length : i + 1
+  g.tabs.splice(at, 0, {id: layout.next++, item, locked: false, home: gi})
+  select(gi, g.tabs[at])
 }
 
 export function closeTab(gi, t) {
@@ -48,21 +53,27 @@ export function moveTab(fromGi, id, toGi, beforeId = null) {
   select(toGi, t)
 }
 
-// Focus the tab showing item, else load it into group gi's tab (the active
-// group; -1: the rightmost); when that one is locked, into the group's next
-// unlocked tab, else a new tab
-export function openItem(item, gi = layout.active) {
+// An item without its lines
+export const sansLines = item => item?.replace(/#L\d+(-L\d+)?$/, '')
+
+// The group index and tab showing item (at any lines), [gi, t], if one does
+export function tabOf(item) {
   for (const [gi, g] of layout.groups.entries()) {
-    const t = g.tabs.find(t => t.item === item)
-    if (t) return select(gi, t)
+    const t = g.tabs.find(t => sansLines(t.item) === sansLines(item))
+    if (t) return [gi, t]
   }
-  gi = gi < 0 ? layout.groups.length - 1 : Math.min(gi, layout.groups.length - 1)
-  const g = layout.groups[gi]
-  const i = Math.max(g.tabs.indexOf(selTab(g)), 0)
-  const t = [...g.tabs.slice(i), ...g.tabs.slice(0, i)].find(t => !t.locked)
-  if (!t) return addTab(gi, item)
-  t.item = item
-  select(gi, t)
+}
+
+// Focus the tab showing item (at any lines; it moves to item's), else open it
+// in a new tab of group gi (the active group; -1: the rightmost).  Opening
+// never replaces another tab's item.
+export function openItem(item, gi = layout.active) {
+  const f = tabOf(item)
+  if (f) {
+    f[1].item = item
+    return select(...f)
+  }
+  addTab(gi < 0 ? layout.groups.length - 1 : Math.min(gi, layout.groups.length - 1), item)
 }
 
 // 1, 2 or 3 groups.  Tabs of removed groups move to the last one kept, and

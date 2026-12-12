@@ -12,7 +12,7 @@ const act = action => post(action, {id: props.id, qid: props.m.qid})
 
 <template>
   <div class="ag-msg user qm" :data-s="m.state">{{ m.prompt }}<div class="st">{{ m.state }} · {{ (now, ago(m.created)) }}
-      <button v-if="m.state === 'failed'" class="ag-btn" @click="act('retry')">Retry</button>
+      <button v-if="m.state === 'failed'" class="ag-btn" @click="act('retry')"><Icon n="reload"/>Retry</button>
       <button v-if="m.state !== 'sending'" class="ag-icon" title="Cancel" @click="act('cancel')"><Icon n="x"/></button>
     </div>
     <div v-if="m.error" class="ag-msg err">{{ m.error }}</div>

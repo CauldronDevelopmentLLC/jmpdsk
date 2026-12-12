@@ -41,8 +41,8 @@ async function reply(body) {
         <pre v-if="view.body">{{ view.body }}</pre>
         <div class="ag-btns"><span class="ag-mut">{{ msg }}</span>
           <input v-model="reason" class="reason" placeholder="Reason to deny (optional)">
-          <button class="ag-btn" :disabled="busy" @click="reply({deny: true, message: reason.trim()})">Deny</button>
-          <button class="ag-btn pri" :disabled="busy" @click="reply({})">Allow</button>
+          <button class="ag-btn" :disabled="busy" @click="reply({deny: true, message: reason.trim()})"><Icon n="deny"/>Deny</button>
+          <button class="ag-btn pri" :disabled="busy" @click="reply({})"><Icon n="check"/>Allow</button>
         </div>
       </template>
     </div>

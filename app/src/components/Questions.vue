@@ -3,6 +3,7 @@
 <script setup>
 import {computed, nextTick, reactive, ref} from 'vue'
 import {inline} from '../lib/format.js'
+import Icon from './Icon.vue'
 
 const props = defineProps({input: Object, ask: Object, readonly: Boolean, busy: Boolean})
 const emit = defineEmits(['submit'])
@@ -109,8 +110,8 @@ defineExpose({msg})
         @input="grow"></textarea>
     </section>
     <div v-if="!done" class="ag-btns"><span class="ag-mut">{{ msg }}</span>
-      <button v-if="many && step < qs.length - 1" class="ag-btn" @click="go(step + 1)">Next</button>
-      <button class="ag-btn pri" :disabled="busy" @click="submit">Submit</button>
+      <button v-if="many && step < qs.length - 1" class="ag-btn" @click="go(step + 1)"><Icon n="next"/>Next</button>
+      <button class="ag-btn pri" :disabled="busy" @click="submit"><Icon n="send"/>Submit</button>
     </div>
   </div>
 </template>

@@ -1,16 +1,15 @@
-<!-- Per agent module: its login with Log in / Log out, plan limits (as the Claude
+<!-- Per agent: its login with Log in / Log out, plan limits (as the Claude
      Code extension shows them) with token totals in tooltips, and the token
-     totals when sessions can be billed per token (a key); what waits on you,
-     the notifications switch, the timers count and the tab group layout control -->
+     totals when sessions can be billed per token (a key); the notifications
+     switch, the timers count and the tab group layout control -->
 <script setup>
 import {computed} from 'vue'
-import {modules, now, timers, can, post, waiting, notifyState, enableNotify} from '../lib/store.js'
+import {agents, now, timers, can, post, notifyState, enableNotify} from '../lib/store.js'
 import {ago, kTok, cronText, until, heat} from '../lib/format.js'
 import {layout, setGroups} from '../lib/layout.js'
 import {openDialog, confirm, fail} from '../lib/dialog.js'
 import Icon from './Icon.vue'
 import LoginDialog from './LoginDialog.vue'
-import WaitingDialog from './WaitingDialog.vue'
 
 const resets = at => {
   const s = (new Date(at) - now.value * 1000) / 1000
@@ -21,7 +20,7 @@ const resets = at => {
 const SPANS = {five_hour: 'Last 5 h', seven_day: 'Last 7 days'}
 const toks = t => `${kTok(t.output)} out, ${kTok(t.input)} in, ${kTok(t.cached)} cached, ${t.calls} calls`
 
-const mods = computed(() => modules.value.map(m => {
+const mods = computed(() => agents.value.map(m => {
   const t = m.tokens || {}
   const tip = k => t[k] ? `\n${SPANS[k]}: ${toks(t[k])}` : ''
   const bars = !m.plan ? [] : (m.usage?.limits || []).map(l => {
@@ -38,12 +37,12 @@ const mods = computed(() => modules.value.map(m => {
     `${m.name}: ${l.email || 'logged in'} · ${l.authMethod === 'claude.ai' ? 'subscription' : l.authMethod}`
   return {m, bars, totals, login}
 }))
-const multi = computed(() => modules.value.length > 1)
+const multi = computed(() => agents.value.length > 1)
 
 async function logout(m) {
   if (!await confirm(`Log out of ${m.name} on this server? Sessions on the subscription stop ` +
     'working until you log in again.', 'Log out')) return
-  const res = await post('logout', {module: m.id})
+  const res = await post('logout', {agent: m.id})
   if (res.error) fail(res.error)
 }
 
@@ -57,8 +56,8 @@ const timersTip = computed(() => timers.value.map(t => `${t.session}: ${cronText
       <b v-if="multi">{{ g.m.name }}</b>
       <span v-if="g.login" class="login">{{ g.login }}
         <template v-if="can(g.m.id, 'login')">
-          <button v-if="g.m.login.loggedIn" class="ag-btn" @click="logout(g.m)">Log out</button>
-          <button v-else class="ag-btn" @click="openDialog(LoginDialog, {module: g.m.id})">Log in</button>
+          <button v-if="g.m.login.loggedIn" class="ag-btn" @click="logout(g.m)"><Icon n="logout"/>Log out</button>
+          <button v-else class="ag-btn" @click="openDialog(LoginDialog, {agent: g.m.id})"><Icon n="login"/>Log in</button>
         </template></span>
       <span v-for="b in g.bars" :key="b.name" class="use" :title="b.tip">
         <b>{{ b.name }}</b><span class="pg-bar"><i :style="{width: b.p + '%', background: heat(b.p)}"></i></span>
@@ -72,8 +71,6 @@ const timersTip = computed(() => timers.value.map(t => `${t.session}: ${cronText
         <b>{{ t.name }}</b><span class="ag-mut">{{ t.text }}</span></span>
     </template>
     <span class="right">
-      <button v-if="waiting.length" class="waiting" title="Approvals and questions"
-        @click="openDialog(WaitingDialog)"><Icon n="alert"/>Waiting on you ({{ waiting.length }})</button>
       <button v-if="notifyState === 'default'" class="ag-icon" @click="enableNotify"
         title="Enable notifications: when an agent waits on you and this page is hidden"><Icon n="bell"/></button>
       <span v-if="timers.length" class="timers" :title="timersTip"><Icon n="timer"/>{{ timers.length }}</span>
@@ -87,13 +84,12 @@ const timersTip = computed(() => timers.value.map(t => `${t.session}: ${cronText
 
 <style scoped>
 .usage { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; padding: .4rem 1rem;
-  border-bottom: 1px solid var(--w-rule); font-size: .85rem; }
+  border-bottom: 1px solid color-mix(in srgb, var(--w-saas) 30%, var(--w-rule));
+  background: color-mix(in srgb, var(--w-saas) 10%, var(--w-surface)); font-size: .85rem; }
 .use, .login { display: flex; gap: 8px; align-items: center; }
 .login .ag-btn { padding: 0 8px; font-size: .8rem; }
 .use .pg-bar { width: 10rem; flex: none; }
 .right { margin-left: auto; display: flex; gap: 16px; align-items: center; }
-.waiting { display: flex; gap: 5px; align-items: center; padding: 1px 10px; border: 0; border-radius: 10px;
-  background: var(--w-warn); color: var(--w-surface); font: 600 .82rem system-ui, sans-serif; cursor: pointer; }
 .timers { display: flex; gap: 4px; align-items: center; color: var(--w-muted); cursor: default; }
 .groups { display: flex; gap: 2px; }
 .groups button { display: flex; gap: 2px; width: 26px; height: 20px; padding: 3px; cursor: pointer;

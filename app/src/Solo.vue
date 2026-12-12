@@ -1,14 +1,18 @@
 <!-- One item alone in its browser tab (/#view=<item>): no tree, no tabs -->
 <script setup>
-import {watchEffect} from 'vue'
-import {connect, itemInfo, pageTitle} from './lib/store.js'
+import {reactive, watchEffect} from 'vue'
+import {connect, itemInfo, pageTitle, iconDot} from './lib/store.js'
 import {openDialog} from './lib/dialog.js'
 import TabView from './components/TabView.vue'
+import {zoomKeys} from './lib/zoom.js'
 import AppDialog from './components/AppDialog.vue'
 import ImageDialog from './components/ImageDialog.vue'
 
 const props = defineProps({item: String})
 connect()
+iconDot()
+const tab = reactive({})  // its zoom
+zoomKeys(() => tab)
 watchEffect(() => document.title = pageTitle(itemInfo(props.item).title + ' · jmpdsk'))
 
 function click(e) {
@@ -20,7 +24,7 @@ function click(e) {
 </script>
 
 <template>
-  <div class="solo" @click="click"><TabView :item="item"/><AppDialog/></div>
+  <div class="solo" @click="click"><TabView :item="item" :zoom="tab.zoom"/><AppDialog/></div>
 </template>
 
 <style scoped>

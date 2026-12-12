@@ -21,6 +21,12 @@ body.dragging iframe { pointer-events: none; }
 .ag-btn.pri { background: var(--w-saas); border-color: var(--w-saas); color: var(--w-surface); }
 .ag-btn.stop { background: var(--w-sbx); border-color: var(--w-sbx); color: var(--w-surface); }
 .ag-btn:disabled { opacity: .5; cursor: default; }
+/* A text button's icon: left of the text, its size */
+.ag-btn:has(> .ic) { display: inline-flex; gap: 5px; align-items: center; }
+.ag-btn > .ic svg { width: 1.15em; height: 1.15em; }
+/* A bar across the top: what needs the owner (WaitingBanner, CertBanner) */
+.ag-banner { display: flex; gap: 8px; align-items: center; padding: .3rem 1rem; white-space: nowrap;
+  background: var(--w-warn); color: var(--w-surface); font-size: .9rem; }
 .ag-btns { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 10px; }
 .ag-btns .ag-mut { margin-right: auto; font-size: .82rem; }
 select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
@@ -39,7 +45,7 @@ select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
 .ag-msg.assistant { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--w-rule);
   border-radius: 6px; background: var(--w-surface); line-height: 1.5; }
 .ag-msg.assistant, .ag-out { white-space: normal; }
-.ag-msg.assistant p, .ag-out p { margin: .35rem 0; }
+.ag-msg.assistant p, .ag-out p { margin: .7rem 0; }
 .ag-msg.assistant .ag-h, .ag-out .ag-h { font-weight: 700; }
 .ag-msg.assistant ul, .ag-msg.assistant ol, .ag-out ul, .ag-out ol { margin: .25rem 0; padding-left: 1.4rem; }
 .ag-msg.assistant code, .ag-out code { font-size: .85em; padding: 0 3px; border-radius: 3px; background: var(--w-sunk); }
@@ -54,7 +60,7 @@ select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
   padding: 4px 6px; background: var(--w-surface); border-radius: 3px; font-size: .78rem; }
 .ag-tx pre.err { color: var(--w-sbx); }
 .ag-more { font-size: .75rem; margin-left: 1rem; }
-.ag-asklink { color: var(--w-saas); }
+.ag-asklink, .ag-ref { color: var(--w-saas); }
 .ag-sh .sh-x { color: var(--w-saas); font-weight: 600; }
 .ag-sh .sh-k { color: var(--w-worker); font-weight: 600; }
 .ag-sh .sh-f { color: var(--w-cbang); }
@@ -74,6 +80,14 @@ select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
 .ag-ol { font-weight: 600; }
 .ag-od { color: var(--w-muted); font-size: .88rem; }
 .ag-note { font-size: .88rem; padding: 6px 10px; border-radius: 6px; background: var(--w-sunk); }
+/* A list popping up above a text box: slash commands, completions (PickList.vue) */
+.ag-pop { position: absolute; bottom: 100%; left: 0; margin-bottom: 4px; width: min(36rem, 100%);
+  max-height: 50vh; overflow: auto; z-index: 5; background: var(--w-surface);
+  border: 1px solid var(--w-rule); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / .25); }
+.ag-pop button { display: block; width: 100%; padding: 4px 10px; border: 0; background: none;
+  color: inherit; font: inherit; font-size: .85rem; text-align: left; cursor: pointer; }
+.ag-pop button:hover, .ag-pop button.sel { background: color-mix(in srgb, var(--w-saas) 14%, transparent); }
+.ag-pop.ac button:hover:not(.sel) { background: none; }
 
 /* Dialogs */
 .ag-dlg { padding: 0; border: 0; border-radius: 6px; max-width: min(95vw, 60rem); max-height: 95vh;
@@ -88,5 +102,35 @@ select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
 .ag-form p { margin: 0; }
 .ag-form label { display: flex; flex-direction: column; gap: 3px; font-size: .82rem; color: var(--w-muted); }
 
+/* Issues: a state badge and dot (open green, completed purple, not planned
+   and duplicate gray), a work badge (in progress blue, review amber: waiting
+   on the owner); owner and agent authors */
+:root { --w-owner: var(--w-saas); --w-agent: var(--w-worker); }
+.st, .st-dot { --sc: var(--w-muted); }
+:is(.st, .st-dot)[data-s=open] { --sc: var(--w-ok); }
+:is(.st, .st-dot)[data-s=completed] { --sc: var(--w-worker); }
+.wk { --sc: var(--w-saas); flex: none; padding: 0 6px; border-radius: 8px; font-size: .72rem; white-space: nowrap;
+  color: var(--sc); border: 1px solid color-mix(in srgb, var(--sc) 45%, transparent); }
+.wk[data-s=review] { --sc: var(--w-warn); }
+.st { display: inline-flex; gap: 5px; align-items: center; padding: 1px 8px; border-radius: 10px;
+  font-size: .78rem; font-weight: 600; white-space: nowrap; color: var(--sc);
+  background: color-mix(in srgb, var(--sc) 12%, var(--w-surface));
+  border: 1px solid color-mix(in srgb, var(--sc) 45%, transparent); }
+.st::before, .st-dot { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--sc); }
+.st-dot { display: inline-block; width: 9px; height: 9px; }
+[data-who=owner] { --who: var(--w-owner); }
+[data-who=agent] { --who: var(--w-agent); }
+b[data-who], .card-h b { color: var(--who); }
+.card-h { background: color-mix(in srgb, var(--who) 9%, var(--w-surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--who) 30%, var(--w-rule)); }
+
 .ag-out { margin: 4px 0 0; padding: 4px 8px; border-radius: 4px; background: var(--w-surface); }
 .ag-cmd summary { cursor: pointer; font-family: ui-monospace, monospace; font-size: .85rem; }
+
+/* Highlighted code (lib/highlight.js): the light theme's colors, in dark mode the dark one's */
+.shiki span { color: var(--shiki-light); font-style: var(--shiki-light-font-style);
+  font-weight: var(--shiki-light-font-weight); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .shiki span { color: var(--shiki-dark); font-style: var(--shiki-dark-font-style);
+    font-weight: var(--shiki-dark-font-weight); }
+}
