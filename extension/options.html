@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>jmpdsk notes</title>
+  <style>
+    body {font: 14px system-ui, sans-serif; max-width: 32em; margin: 2em auto}
+    label {display: block; margin: 1em 0 .3em}
+    input, textarea {width: 100%; box-sizing: border-box; font: inherit}
+    small {color: #666}
+  </style>
+</head>
+<body>
+  <h1>jmpdsk notes</h1>
+  <label for="url">jmpdsk URL</label>
+  <input id="url" placeholder="https://localhost:8253">
+  <label for="token">Token</label>
+  <input id="token" type="password">
+  <label for="sites">Sites <small>host[:port], one per line</small></label>
+  <textarea id="sites" rows="6" placeholder="localhost:3000"></textarea>
+  <p><button id="save">Save</button> <span id="status"></span></p>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

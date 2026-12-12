@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "jmpdsk notes",
+  "version": "0.1",
+  "description": "Issues on any page of the sites you list, kept in jmpdsk.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage", "scripting"],
+  "optional_host_permissions": ["<all_urls>"],
+  "background": {"service_worker": "background.js", "type": "module"},
+  "options_ui": {"page": "options.html", "open_in_tab": true},
+  "commands": {
+    "pick": {"suggested_key": {"default": "Alt+Shift+M"}, "description": "Add an issue"}
+  },
+  "web_accessible_resources": [{"resources": ["page/*"], "matches": ["<all_urls>"]}]
+}
