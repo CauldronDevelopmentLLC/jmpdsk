@@ -23,13 +23,34 @@ const lineNo = {line(node, i) {node.children.unshift({type: 'element', tagName: 
 export const plain = text => '<pre class="shiki"><code>' + text.split('\n')
   .map((l, i) => `<span class="line">${ln(i + 1)}${esc(l)}</span>`).join('\n') + '</code></pre>'
 
-// text of file path as html; plain text when Shiki has no language for it
-export async function highlight(text, path) {
-  const {hl, infos} = await shiki(), name = path.split('/').pop(), ext = name.split('.').pop()
-  const k = LANGS[name] || LANGS[ext] || (name.includes('.') ? ext : '').toLowerCase()
-  const info = k && infos.find(l => l.id === k || l.aliases?.includes(k))
-  if (!info) return plain(text)
+// text in language k as html, with options; null when Shiki has no such language
+async function color(text, k, o = {}) {
+  const {hl, infos} = await shiki(), info = k && infos.find(l => l.id === k || l.aliases?.includes(k))
+  if (!info) return null
   await hl.loadLanguage(info.import)
   return hl.codeToHtml(text, {lang: info.id, themes: {light: 'github-light', dark: 'github-dark'},
-    defaultColor: false, tokenizeMaxLineLength: 2000, transformers: [lineNo]})
+    defaultColor: false, tokenizeMaxLineLength: 2000, ...o})
 }
+
+// text of file path as html, numbered; plain text when Shiki has no language for it
+export async function highlight(text, path) {
+  const name = path.split('/').pop(), ext = name.split('.').pop()
+  const k = LANGS[name] || LANGS[ext] || (name.includes('.') ? ext : '').toLowerCase()
+  return await color(text, k, {transformers: [lineNo]}) ?? plain(text)
+}
+
+// Directive: markdown's fenced blocks in the element (<pre data-lang>, format.js)
+// colored in place, after each render; results are cached, so a re-render
+// (a streaming reply) colors them again at once
+const blocks = new Map()
+async function block(pre) {
+  const lang = pre.dataset.lang, key = lang + '\n' + pre.textContent
+  if (!blocks.has(key)) {
+    if (blocks.size > 500) blocks.clear()
+    blocks.set(key, await color(pre.textContent, LANGS[lang] || lang.toLowerCase()))
+  }
+  const html = blocks.get(key)
+  if (html && pre.isConnected) pre.outerHTML = html
+}
+const each = el => el.querySelectorAll('pre[data-lang]').forEach(block)
+export const vCode = {mounted: each, updated: each}

@@ -107,9 +107,9 @@ export function markdown(text, headings = false, img) {
   for (let i = 0; i < lines.length;) {
     const l = lines[i]
     if (/^\s*```/.test(l)) {
-      const code = []
+      const code = [], lang = l.trim().slice(3).trim().split(/\s/)[0]  // highlight.js vCode colors it
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i])
-      out.push(`<pre>${esc(code.join('\n'))}</pre>`); i++
+      out.push(`<pre${lang ? ` data-lang="${esc(lang)}"` : ''}>${esc(code.join('\n'))}</pre>`); i++
     } else if (/^#{1,6}\s/.test(l)) {
       const n = l.match(/^#+/)[0].length, t = span(l.replace(/^#+\s*/, ''))
       // GitHub-style ids, so #anchors in links work

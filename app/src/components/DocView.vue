@@ -8,6 +8,7 @@ import {changed} from '../lib/store.js'
 import {itemOfUrl} from '../lib/files.js'
 import {openItem} from '../lib/layout.js'
 import {markdown} from '../lib/format.js'
+import {vCode} from '../lib/highlight.js'
 
 const props = defineProps({url: String})
 const [path, hash = ''] = props.url.split(/(?=#)/)  // an issue's ref may name a card
@@ -56,7 +57,7 @@ const loaded = () => {
 </script>
 
 <template>
-  <div v-if="md" class="md" v-html="html" @click="click"></div>
+  <div v-if="md" v-code class="md" v-html="html" @click="click"></div>
   <iframe v-else ref="frame" :src="src" @load="loaded"></iframe>
 </template>
 

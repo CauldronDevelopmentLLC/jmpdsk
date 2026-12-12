@@ -15,6 +15,7 @@ import {itemOfUrl} from '../lib/files.js'
 import {newSession, nodes} from '../lib/store.js'
 import {confirm} from '../lib/dialog.js'
 import {ago, base, markdown} from '../lib/format.js'
+import {vCode} from '../lib/highlight.js'
 import Icon from './Icon.vue'
 import Questions from './Questions.vue'
 import LabelChip from './LabelChip.vue'
@@ -256,7 +257,7 @@ const setState = async s => (await send())?.error || set(s)
 </script>
 
 <template>
-  <div v-if="x" class="issue">
+  <div v-if="x" v-code class="issue">
     <header>
       <h2 v-if="isNew"><span class="ag-mut">New issue</span>
         <input v-model="title" v-focus class="t-in" placeholder="Title" @keydown.enter="create"></h2>

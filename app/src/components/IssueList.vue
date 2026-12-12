@@ -9,6 +9,7 @@
      Checked rows take bulk changes, like GitHub's; x checks the cursor's. -->
 <script setup>
 import {computed, nextTick, reactive, ref, watch} from 'vue'
+import {vCode} from '../lib/highlight.js'
 import {api, changes, editLabels, editProject, ftsQuery, linkRefs, list, newIssue, projectOptions, projects, projectTree,
   stateClass, stateText, who, workText, PRIORITIES, RESOLUTIONS} from '../lib/issues.js'
 import {openItem, popOut} from '../lib/layout.js'
@@ -162,7 +163,7 @@ async function act(field, e) {
       <div><b>{{ sel.title }}</b><span v-if="sel.state" class="pg-pill" :data-s="sel.state">{{ sel.state }}</span>
         <a v-if="itemOfUrl(sel.doc)" :href="hrefOf(itemOfUrl(sel.doc))" :title="sel.doc" @click.prevent="open($event, itemOfUrl(sel.doc))">{{ base(sel.doc) }}</a>
         <span v-if="sel.next" class="ag-mut">Next: {{ sel.next }}</span></div>
-      <div v-if="sel.body" class="ag-out" v-html="linkRefs(markdown(sel.body))"></div>
+      <div v-if="sel.body" v-code class="ag-out" v-html="linkRefs(markdown(sel.body))"></div>
     </div>
     <p v-if="err" class="ag-msg err">{{ err }}</p>
     <p v-if="bulk.errs.length" class="ag-msg err">{{ bulk.errs.join('\n') }}<button class="ag-icon" title="Dismiss"

@@ -14,6 +14,7 @@ import {setDraft} from './PromptInput.vue'
 import {dur, markdown, summary} from '../lib/format.js'
 import {newLog, addRecord} from '../lib/transcript.js'
 import {linkRefs, linkText} from '../lib/issues.js'
+import {vCode} from '../lib/highlight.js'
 import ToolEntry from './ToolEntry.vue'
 import Pre from './Pre.vue'
 import AskPanel from './AskPanel.vue'
@@ -99,7 +100,7 @@ async function branch(e, rewind) {
 </script>
 
 <template>
-  <div ref="box" class="ag-tx">
+  <div ref="box" v-code class="ag-tx">
     <template v-for="(e, i) in entries" :key="i">
       <div v-if="e.html" class="ag-msg assistant" v-html="linkRefs(e.html)"></div>
       <div v-else-if="e.k === 'msg'" class="ag-msg" :class="e.cls"><span v-if="e.uuid && branches" class="acts">
