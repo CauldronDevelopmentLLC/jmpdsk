@@ -113,14 +113,15 @@ def settle(ev, e, sid, aid):
   'Drop what waited on the owner and was settled elsewhere, or can wait no more.'
   def gone(a, inp):
     if a['session'] != sid: return False
-    if ev in ('SessionStart', 'SessionEnd'): return True  # a new process, or none
+    # A new process, or none; compacting keeps the process and its agents' asks
+    if ev == 'SessionEnd' or ev == 'SessionStart' and e.get('source') != 'compact': return True
     if a['agent'] != aid: return False
     if not a['tool']: return ev != 'Notification'  # a terminal prompt: the agent moved on
     if ev in ('Stop', 'SubagentStop'): return True
     # The tool ran: answered in its terminal
     return ev in ('PostToolUse', 'PostToolUseFailure') and \
       (a['tool'], inp) == (e.get('tool_name'), e.get('tool_input'))
-  approvals.cancel(gone)
+  approvals.cancel(gone, ev)
 
 
 def on_hook(e):
@@ -166,6 +167,12 @@ def on_hook(e):
   elif ev == 'SessionStart' and e.get('source') != 'compact': timers.process_ended(s['timers'])
   if ev == 'Stop' and not s['title']:  # a new session gets its title later
     s['title'] = tail_info(s['path'])['title']
+
+
+def on_statusline(d):
+  'Claude Code\'s own name for the session, so /rename shows at once.'
+  s = sessions.get(d.get('session_id'))
+  if s and d.get('session_name'): s['title'] = d['session_name']
 
 
 def on_ask(e):
@@ -242,7 +249,8 @@ def listing():
   for s in live:
     extra = {k: j for k, j in timers.durable(s['cwd']).items() if k not in have} \
       if owner.get(s['cwd']) is s else {}
-    out.append(dict(s, account = remote.accounts.get(s['id']), asks = approvals.of(s['id']),
+    out.append(dict(s, account = remote.accounts.get(s['id']), settings = remote.settings.get(s['id']),
+      asks = approvals.of(s['id']),
       agents = [dict(a, asks = approvals.of(s['id'], a['id'])) for a in s['agents'].values() if cut < a['last']],
       timers = timers.listing(now, s['timers'], extra)))
   return dict(sessions = out, archived = arch, mine = sorted(remote.mine))
@@ -256,7 +264,8 @@ def records(data):
       # A slash command's output, shown as part of the user's command
       yield dict(type = 'user', t = r.get('timestamp'), message = dict(content = r.get('content', '')))
     elif r.get('type') in ('user', 'assistant') and not r.get('isMeta'):
-      out = dict(type = r['type'], t = r.get('timestamp'), message = trim(r.get('message'), 20000))
+      out = dict(type = r['type'], t = r.get('timestamp'), uuid = r.get('uuid'),
+        message = trim(r.get('message'), 20000))
       res = r.get('toolUseResult')
       if isinstance(res, dict) and 'answers' in res:  # AskUserQuestion's answers
         out['ask'] = dict(answers = res['answers'], annotations = res.get('annotations'))

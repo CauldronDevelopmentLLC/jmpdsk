@@ -1,7 +1,7 @@
-'HTTP: docs, widgets and the app; agents, hooks and SSE; remote mode.  See API.md.'
+'HTTP: repo files, widgets and the app; agents, hooks and SSE; remote actions.  See API.md.'
 import html, http.client, http.server, json, mimetypes, os, socketserver, sys, time
 from urllib.parse import parse_qs, quote, unquote, urlparse
-from . import approvals, artifacts, auth, modules, workspace
+from . import agents, approvals, artifacts, auth, files, issues, terminals, workspace
 from .core import bump, cond, versions
 
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -9,9 +9,10 @@ IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 # Headers a proxied artifact neither gets nor sends: hop by hop, and jmpdsk's own
 DROP = {'connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'transfer-encoding',
   'upgrade', 'host', 'authorization', 'cookie'}
+HOLD = dict(agents = .3, remote = .1)  # /_events: coalesce bursts of hook events, streamed text
 # POST paths that answer JSON: f(body) -> (code, body)
 API = {**{'/_artifacts/' + k: f for k, f in artifacts.POST.items()},
-  '/_approvals/ask': modules.ask, '/_approvals/answer': approvals.answer}
+  '/_approvals/ask': agents.ask, '/_approvals/answer': approvals.answer}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -52,6 +53,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if not self.allowed(): return
     if self.path.startswith('/_a/'): return self.artifact(urlparse(self.path))
     data = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+    if self.path.startswith('/_issues'): return self.issue(urlparse(self.path), data)
     f = API.get(self.path)
     if f:
       try: code, body = f(json.loads(data))
@@ -60,14 +62,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if self.path.startswith('/_remote/'):
       try:
         q = json.loads(data)
-        f = modules.action('POST', self.path[9:], q)
+        f = terminals.POST.get(self.path[9:]) or agents.action('POST', self.path[9:], q)
         if not f: return self.send_error(404)
         code, body = f(q)
       except (ValueError, KeyError, TypeError, AttributeError): return self.send_error(400)
       except OSError as e: code, body = 500, dict(error = str(e))
       return self.send_json(body, code)
     try:
-      f = modules.hook(self.path)
+      f = agents.hook(self.path)
       if f: e = json.loads(data)
       elif self.path == '/_status':
         q = parse_qs(data.decode())
@@ -75,7 +77,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
       else: return self.send_error(404)
       with cond:
         if f: f(e)
-        else: modules.statuses[name] = (modules.statuses.get(name, []) + [[time.time(), line]])[-5:]
+        else: agents.statuses[name] = (agents.statuses.get(name, []) + [[time.time(), line]])[-5:]
         bump('agents')
     except (ValueError, KeyError, AttributeError): return self.send_error(400)
     self.send_response(200)  # empty 2xx: a hook that neither blocks nor says anything
@@ -83,16 +85,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
     self.end_headers()
 
   def do_GET(self):
-    if not auth.check(self): return
     url = urlparse(self.path)
+    if url.path == '/_cert': return self.cert()  # public: a browser trusts it before signing in
+    if not auth.check(self): return
     q = parse_qs(url.query)
-    if url.path == '/_events': return self.events('agents' in url.query, 'open' in url.query)
+    if url.path == '/_events': return self.events(parse_qs(url.query, keep_blank_values = True))
     if url.path == '/_workspace': return self.send_json(workspace.workspace_json)
-    if url.path == '/_docs': return self.send_json(workspace.docs())
     if url.path == '/_agents':
-      with cond: return self.send_json(modules.agents_json())
+      with cond: return self.send_json(agents.agents_json())
     if url.path == '/_log':
-      try: log = modules.read_log(q['path'][0], int(q.get('offset', ['-1'])[0]))
+      try: log = agents.read_log(q['path'][0], int(q.get('offset', ['-1'])[0]))
       except (KeyError, ValueError, OSError): log = None
       return self.send_json(log) if log else self.send_error(404)
     if url.path == '/_image': return self.image(q.get('path', [''])[0])
@@ -101,12 +103,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
       return self.send_json(body, code)
     if url.path == '/_artifacts':
       with cond: return self.send_json(artifacts.listing())
+    if url.path.startswith('/_issues'): return self.issue(url)
+    if url.path == '/_files':
+      r = q.get('repo', [''])[0]
+      if r not in workspace.roots: return self.send_error(404)
+      return self.send_json(dict(repo = r, **files.listing(workspace.roots[r], q.get('all', ['0'])[0] != '0')))
+    if url.path == '/_/progress.json': return self.send_json(issues.progress())
     if url.path.startswith('/_remote/'):
-      if not modules.remote: return self.send_error(404)
-      if url.path == '/_remote/events': return self.remote_events()
-      if url.path == '/_remote/dirs': return self.send_json(modules.dirs())
+      if url.path == '/_remote/dirs': return self.send_json(agents.dirs())
+      if url.path == '/_remote/runs':
+        with cond: return self.send_json(agents.runs_json())
+      if url.path == '/_remote/terminal/list': return self.send_json(terminals.listing())
       q = {k: v[0] for k, v in q.items()}
-      f = modules.action('GET', url.path[9:], q)
+      f = agents.action('GET', url.path[9:], q)
       if not f: return self.send_error(404)
       try: return self.send_json(f(q))
       except Exception as e: return self.send_json(dict(error = str(e)), 500)
@@ -116,13 +125,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
       a, rest = artifacts.find(url.path)
       if a and a['kind'] == 'proxy': return self.proxy(a, rest, url)
       path = a and artifacts.translate(a, rest)
-    else: path = workspace.translate(unquote(url.path))
+    else:
+      repo, _, rel = unquote(url.path)[1:].partition('/')
+      if repo in workspace.roots: return self.file(workspace.roots[repo], rel, url, q)
+      path = workspace.translate(unquote(url.path))
     if not path: return self.send_error(404)
     app = path == workspace.APP or path.startswith(workspace.APP + '/')
-    if app and not os.path.exists(workspace.APP):
-      first = workspace.ws.get('docs')
-      if url.path == '/' and first: return self.redirect('/' + first[0].strip('/') + '/', 302)
-      return self.send_error(404)
     if os.path.isdir(path):
       if not url.path.endswith('/'): return self.redirect(url.path + '/')
       path = next((os.path.join(path, n) for n in ('index.html', 'plan.html')
@@ -135,26 +143,51 @@ class Handler(http.server.BaseHTTPRequestHandler):
     with open(path, 'rb') as f: body = f.read()
     if app or not path.endswith('.html'):
       return self.send_body(body, mimetypes.guess_type(path)[0] or 'application/octet-stream')
+    self.page(body, url)
+
+  def page(self, body, url):
+    'An HTML page with the live-reload script, unless ?noreload.'
     if 'noreload' not in url.query:
       i = body.lower().rfind(b'</body>')
       body = body[:i] + workspace.INJECT + body[i:] if i != -1 else body + workspace.INJECT
     self.send_body(body, 'text/html; charset=utf-8')
 
   def do_DELETE(self):
-    'DELETE /_artifacts/<id>; other methods reach only proxied artifacts.'
+    '''DELETE /_artifacts/<id>, PUT and PATCH /_issues/...; other methods
+    reach only proxied artifacts.'''
     if not self.allowed(): return
     url = urlparse(self.path)
     if url.path.startswith('/_a/'): return self.artifact(url)
+    if url.path.startswith('/_issues'):
+      return self.issue(url, self.rfile.read(int(self.headers.get('Content-Length', 0))))
     if self.command != 'DELETE' or not url.path.startswith('/_artifacts/'): return self.send_error(404)
     code, body = artifacts.remove(unquote(url.path[12:]))
     self.send_json(body, code)
   do_PUT = do_PATCH = do_OPTIONS = do_DELETE
+
+  def cert(self):
+    'GET /_cert: the certificate, to download and trust.'
+    if not self.server.cert: return self.send_error(404)
+    with open(self.server.cert, 'rb') as f: body = f.read()
+    self.send_response(200)
+    self.send_header('Content-Type', 'application/x-x509-ca-cert')
+    self.send_header('Content-Disposition', f'attachment; filename="jmpdsk-{self.server.server_address[1]}.crt"')
+    self.send_header('Content-Length', str(len(body)))
+    self.end_headers()
+    self.wfile.write(body)
 
   def artifact(self, url):
     'A request other than GET to /_a/: only a proxied artifact takes it.'
     a, rest = artifacts.find(url.path)
     if a and a['kind'] == 'proxy': return self.proxy(a, rest, url)
     self.send_error(405 if a else 404)
+
+  def issue(self, url, data = None):
+    'An /_issues request: issues.request answers.'
+    code, body = issues.request(self.command, unquote(url.path), parse_qs(url.query), data,
+      self.headers.get('X-Jmpdsk-Session'))
+    if isinstance(body, bytes): return self.send_body(body, IMAGES[os.path.splitext(url.path)[1].lower()])
+    self.send_json(body, code)
 
   def proxy(self, a, rest, url):
     'Pass the request on to the loopback server of artifact a; stream its answer back.'
@@ -197,11 +230,36 @@ class Handler(http.server.BaseHTTPRequestHandler):
     self.send_body(f'<!doctype html><meta charset="utf-8"><title>{html.escape(os.path.basename(path))}'
       f'</title><ul>{links}</ul>', 'text/html; charset=utf-8')
 
+  def file(self, root, rel, url, q):
+    '''GET /<repo>/<path>: file rel under repo folder root, a folder's
+    index.html or plan.html; an HTML page as page() sends it, else the first
+    ?head=N bytes if given.'''
+    p = files.resolve(root, rel)
+    if not p:
+      p = next(filter(None, (files.resolve(root, os.path.join(rel, n)) for n in ('index.html', 'plan.html'))), None)
+      if p and not url.path.endswith('/'): return self.redirect(url.path + '/')
+    if not p: return self.send_error(404)
+    files.see(p, unquote(url.path))
+    if p.endswith('.html') and 'head' not in q:
+      with open(p, 'rb') as f: return self.page(f.read(), url)
+    size = os.path.getsize(p)
+    try: n = max(0, min(size, int(q.get('head', [size])[0])))
+    except ValueError: return self.send_error(400)
+    self.send_response(200)
+    self.send_header('Content-Type', files.kind(p))
+    self.send_header('Content-Length', str(n))
+    self.send_header('X-File-Size', str(size))
+    self.end_headers()
+    with open(p, 'rb') as f:
+      while n > 0 and (b := f.read(min(n, 65536))):
+        self.wfile.write(b)
+        n -= len(b)
+
   def image(self, path):
-    'An image named in a transcript: only images, only under the project or scratch dirs.'
+    'An image named in a transcript: only images, only under the workspace folder, a repo or /tmp.'
     path = os.path.realpath(path)
     kind = IMAGES.get(os.path.splitext(path)[1].lower())
-    roots = (workspace.projects + '/', '/tmp/')  # agents' screenshots land in /tmp
+    roots = tuple(r + '/' for r in [workspace.folder, *workspace.roots.values()]) + ('/tmp/',)  # agents' screenshots land in /tmp
     if not kind or not path.startswith(roots) or not os.path.isfile(path):
       return self.send_error(404)
     with open(path, 'rb') as f: self.send_body(f.read(), kind)
@@ -220,43 +278,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
         time.sleep(pause)
     except (BrokenPipeError, ConnectionResetError): pass
 
-  def events(self, with_agents, with_open = False):
-    '''Changed file URLs (unnamed), "workspace", with agents "agents" and
-    "artifacts", with open an "open" per artifact to show (an app window).'''
-    kinds = ('files', 'workspace') + (('agents', 'artifacts') if with_agents else ()) + \
-      (('open',) if with_open else ())
-    with cond: seen = {k: versions[k] for k in kinds}
+  def events(self, q):
+    '''Changed file URLs (unnamed), "workspace", "issues"; with agents also
+    "agents", "artifacts", "terminals" and "remote" (the turn state); with
+    open an "open" per artifact to show (an app window); with stream=<id> a
+    "terminal" per watched terminal's state and output (POST
+    /_remote/terminal/watch).  One stream per window: the browser's few
+    connections per host are left for requests.'''
+    kinds = ('files', 'workspace', 'issues') + \
+      (('agents', 'artifacts', 'terminals', 'remote') if 'agents' in q else ()) + (('open',) if 'open' in q else ())
+    sid, w, hold = q.get('stream', [None])[0], None, {}  # hold: kind -> not sent again before
+    with cond:
+      seen = {k: versions[k] for k in kinds}
+      if sid: w = terminals.watches[sid] = {}
+      artifacts.windows[0] += 'open' in q
+    ready = lambda: [k for k in kinds if versions[k] != seen[k] and hold.get(k, 0) <= time.time()]
     def step():
-      new = lambda: [k for k in kinds if versions[k] != seen[k]]
       with cond:
-        cond.wait_for(new, timeout = 15)
-        msg, ks = b'', new()
+        end = time.time() + 15
+        while not ready() and not (w and terminals.news(w)) and time.time() < end:
+          cond.wait(max(0, min([end] + [hold[k] for k in hold if versions[k] != seen[k]]) - time.time()))
+        msg, ks = b'', ready()
         for k in ks:
           old, seen[k] = seen[k], versions[k]
+          if k in HOLD: hold[k] = time.time() + HOLD[k]
           if k == 'open': msg += b''.join(b'event: open\ndata: ' + json.dumps('artifact:' + i).encode() +
             b'\n\n' for n, i in artifacts.opened if n > old)
+          elif k == 'issues': msg += b''.join(b'event: issues\ndata: ' + d.encode() + b'\n\n'
+            for n, d in issues.changes if n > old)
           elif k == 'files': msg += b'data: ' + workspace.changed_urls.encode() + b'\n\n'
           elif k == 'workspace': msg += b'event: workspace\ndata: ' + workspace.workspace_json.encode() + b'\n\n'
           elif k == 'artifacts': msg += b'event: artifacts\ndata: ' + json.dumps(artifacts.listing()).encode() + b'\n\n'
-          else: msg += b'event: agents\ndata: ' + modules.agents_json().encode() + b'\n\n'
-      return msg, 0.3 if 'agents' in ks else 0  # coalesce bursts of hook events
-    if not with_open: return self.stream(step)
-    with cond: artifacts.windows[0] += 1
+          elif k == 'terminals': msg += b'event: terminals\ndata: ' + json.dumps(terminals.listing()).encode() + b'\n\n'
+          elif k == 'remote': msg += b'event: remote\ndata: ' + agents.runs_json().encode() + b'\n\n'
+          else: msg += b'event: agents\ndata: ' + agents.agents_json().encode() + b'\n\n'
+        out = terminals.output(w) if w else b''
+      return msg + out or None, .02 if out else 0  # coalesce fast output
     try: self.stream(step)
     finally:
-      with cond: artifacts.windows[0] -= 1
-
-  def remote_events(self):
-    'The remote turn state whenever it changes; the first on connect.'
-    seen = [-1]
-    def step():
       with cond:
-        cond.wait_for(lambda: versions['remote'] != seen[0], timeout = 15)
-        msg = None if versions['remote'] == seen[0] else \
-          b'data: ' + modules.runs_json().encode() + b'\n\n'
-        seen[0] = versions['remote']
-      return msg, 0.1  # coalesce streamed text
-    self.stream(step)
+        artifacts.windows[0] -= 'open' in q
+        if sid and terminals.watches.get(sid) is w: del terminals.watches[sid]  # not a reconnect's
 
   def log_message(self, *args): pass
 
@@ -265,6 +327,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
   daemon_threads = True
   allow_reuse_address = True
   tls = False
+  cert = None  # its certificate file, with tls
 
   def handle_error(self, request, address):
     # Failed handshakes (untrusted cert, plain HTTP) and dropped clients: no traceback

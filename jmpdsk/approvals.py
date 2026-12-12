@@ -1,11 +1,11 @@
 '''What waits on the owner: tool approvals and questions of every session and
 agent, from two sources.  A module's own asks (the Agent SDK's can_use_tool
-in remote mode) are answered through a callback.  Hook asks (jmpdsk hook on
+in sessions it drives) are answered through a callback.  Hook asks (jmpdsk hook on
 PermissionRequest) long-poll /_approvals/wait for the decision; one no longer
 polled is dropped.  A prompt a module only hears of (a notification) is
 listed without a tool: only its terminal can answer it.  See API.md,
 "Approvals".'''
-import threading, time, uuid
+import sys, threading, time, uuid
 from .core import bump, cond, trim
 
 pending = {}  # id -> what the page sees: id, session, agent, tool, input, title, time
@@ -29,14 +29,16 @@ def of(session, agent = None):
   return [a for a in pending.values() if a['session'] == session and a['agent'] == agent]
 
 
-def cancel(gone):
+def cancel(gone, why):
   '''Drop the asks gone(ask, whole input) picks: settled elsewhere, or their
-  session or agent ended.  A hook then answers nothing, a callback None.  Hold cond.'''
+  session or agent ended.  A hook then answers nothing, a callback None and
+  why.  Hold cond.'''
   out = [a for a in pending.values() if gone(a, private.get(a['id'], {}).get('input', {}))]
   for a in out:
+    print(f'jmpdsk: dropped {a["tool"] or "prompt"} of {a["session"]}/{a["agent"]}: {why}', file = sys.stderr)
     del pending[a['id']]
     p = private.pop(a['id'], None)
-    if p and p['resolve']: p['resolve'](None, None)
+    if p and p['resolve']: p['resolve'](None, why)
   if out: bump('agents', 'remote')
 
 
@@ -88,7 +90,7 @@ def expire():
     with cond:
       gone = {k for k, p in private.items() if not p['resolve'] and p['polled'] < time.time() - STALE}
       for k in gone: private.pop(k)
-      cancel(lambda a, _: a['id'] in gone)
+      cancel(lambda a, _: a['id'] in gone, 'its hook stopped polling')
 
 
 def setup(): threading.Thread(target = expire, daemon = True).start()

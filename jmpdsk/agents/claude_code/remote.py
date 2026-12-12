@@ -1,4 +1,4 @@
-'''Remote mode (--remote): drive sessions with the Claude Agent SDK.
+'''Drive sessions with the Claude Agent SDK.
 
 One long-lived SDK client per session, from its first turn until jmpdsk
 exits or the session is archived, on an asyncio loop in its own thread:
@@ -9,29 +9,31 @@ what the turn does now, the text streamed so far, open questions or tool
 approvals, the last error and the message queue.  Messages go out one at a
 time, when the session is idle, and are delivered once the transcript has
 them.  The queue survives restarts in QUEUE.  Each session runs on one
-account (key.py), kept in ACCOUNTS.  Agents start sessions too (spawn,
-jmpdsk session new) and wait for their replies.'''
-import asyncio, collections, glob, json, os, threading, time, uuid
-from . import agents, key, limits
+account (key.py), kept in ACCOUNTS, with its own model, effort and mode,
+kept in SETTINGS.  Agents start sessions too (spawn,
+jmpdsk session new) and wait for their replies.  A session forks just
+before one of its messages (branch), the original kept or archived.'''
+import asyncio, collections, glob, json, os, shutil, threading, time, uuid
+from . import key, limits, sessions
 from ... import approvals, guide
 from ...core import bump, cond, read_json, trim
 
-enabled = False
 loop = None
 runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: (cwd, account) -> CLI server info
-accounts = {}  # session id -> account
+accounts, settings = {}, {}  # session id -> account; -> {model, effort, mode}
 replies, spawns = {}, {}  # session id -> its last reply; spawn ask id -> new()'s answer
 sent = {}  # qid -> transcript size when the message went out
 RECENT = 180  # a session active this recently may be open elsewhere
 QUEUE = os.path.expanduser('~/.cache/jmpdsk/queue.json')
+APPROVED = os.path.expanduser('~/.cache/jmpdsk/approved.log')  # what bypassPermissions approved
 
 
 def enable():
-  global enabled, loop
+  global loop
   import claude_agent_sdk, warnings
   # AskUserQuestion still reaches can_use_tool in bypassPermissions mode
   warnings.filterwarnings('ignore', category = claude_agent_sdk.types.CanUseToolShadowedWarning)
-  enabled, loop = True, asyncio.new_event_loop()
+  loop = asyncio.new_event_loop()
   threading.Thread(target = loop.run_forever, daemon = True).start()
 
 
@@ -41,7 +43,7 @@ def changed(also_agents = False):
 
 
 def find_transcript(sid):
-  found = glob.glob(agents.PROJECTS + '/*/' + sid + '.jsonl')
+  found = glob.glob(sessions.PROJECTS + '/*/' + sid + '.jsonl')
   return found[0] if found else None
 
 
@@ -64,6 +66,8 @@ def save():
 
 MINE = os.path.join(os.path.dirname(QUEUE), 'mine.json')
 ACCOUNTS = os.path.join(os.path.dirname(QUEUE), 'accounts.json')
+SETTINGS = os.path.join(os.path.dirname(QUEUE), 'settings.json')
+OPTS = 'model', 'effort', 'mode'
 
 def own(sid):
   'Sessions this server drove, kept across restarts: no "open elsewhere" warning for them.'
@@ -78,6 +82,15 @@ def account_of(sid, account = None):
     accounts[sid] = account or key.default()
     write(ACCOUNTS, accounts)
   return accounts[sid]
+
+
+def settings_of(sid, q = None):
+  '''The model, effort and mode of a session: q's if given, else its own,
+  else those its first message brings, kept from now on.'''
+  if q is not None and (q or sid not in settings):
+    settings[sid] = {k: q[k] for k in OPTS if q.get(k)}
+    write(SETTINGS, settings)
+  return settings.get(sid, {})
 
 
 def said(prompt, rec):
@@ -105,16 +118,16 @@ def steered(data):
 def check(sid):
   'Messages that went out are delivered once the transcript has them.  Hold cond.'
   out = [m for m in run(sid)['queue'] if m['state'] in ('sending', 'failed')]
-  s = agents.sessions.get(sid)
+  s = sessions.sessions.get(sid)
   if not out or not s: return
   try:
     with open(s['path'] if os.path.exists(s['path']) else find_transcript(sid) or '', 'rb') as f:
       f.seek(min(sent.get(m['qid'], 0) for m in out))
       data = f.read()
   except OSError: return
-  recs = [r for r in agents.records(data) if r['type'] == 'user'] + steered(data)
+  recs = [r for r in sessions.records(data) if r['type'] == 'user'] + steered(data)
   for m in out:
-    r = next((r for r in recs if m['created'] - 5 < (agents.epoch(r['t']) or 0) and said(m['prompt'], r)), None)
+    r = next((r for r in recs if m['created'] - 5 < (sessions.epoch(r['t']) or 0) and said(m['prompt'], r)), None)
     if r:
       recs.remove(r)
       sent.pop(m['qid'], None)
@@ -122,20 +135,28 @@ def check(sid):
 
 
 async def can_use_tool(sid, tool, inp, ctx):
-  'AskUserQuestion and tool approvals wait, without a timeout, for the page.'
+  '''AskUserQuestion and tool approvals wait, without a timeout, for the page.  In
+  bypassPermissions, what Claude Code still asks about (e.g. paths under ~/.claude) is
+  approved here and logged.'''
   from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
+  if tool != 'AskUserQuestion' and clients.get(sid) and \
+      clients[sid].opts.get('permission_mode') == 'bypassPermissions':
+    with open(APPROVED, 'a') as f:
+      f.write(json.dumps(dict(t = time.time(), session = sid, agent = ctx.agent_id, tool = tool, input = inp)) + '\n')
+    return PermissionResultAllow(updated_input = inp)
   fut = asyncio.get_running_loop().create_future()
-  def resolve(allow, x):  # the answer, from any thread; None: cancelled
-    r = None if allow is None else PermissionResultAllow(updated_input = x or inp) if allow else \
-      PermissionResultDeny(message = x)
-    loop.call_soon_threadsafe(lambda: fut.done() or (fut.set_result(r) if r else fut.cancel()))
-  with cond: aid = approvals.add(sid, agents.agent_of(sid, ctx.agent_id), tool, inp, ctx.title or '',
+  def resolve(allow, x):  # the answer, from any thread; None: dropped, x why
+    # A cancelled callback sends the CLI no answer: it would wait for ever
+    r = PermissionResultDeny(message = 'Approval withdrawn: ' + x) if allow is None else \
+      PermissionResultAllow(updated_input = x or inp) if allow else PermissionResultDeny(message = x)
+    loop.call_soon_threadsafe(lambda: fut.done() or fut.set_result(r))
+  with cond: aid = approvals.add(sid, sessions.agent_of(sid, ctx.agent_id), tool, inp, ctx.title or '',
     ctx.tool_use_id, resolve)
-  waits[aid] = fut, sid
+  waits[aid] = fut, sid, ctx.agent_id
   try: return await fut
   finally:
     waits.pop(aid, None)
-    with cond: approvals.cancel(lambda a, _: a['id'] == aid)
+    with cond: approvals.cancel(lambda a, _: a['id'] == aid, 'its request ended')
 
 
 def doing(r, kind, **tool):
@@ -146,7 +167,8 @@ def doing(r, kind, **tool):
 
 
 def on_message(sid, r, m):
-  from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, TextBlock, ToolUseBlock, UserMessage
+  from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, SystemMessage, TextBlock, \
+    ToolUseBlock, UserMessage
   if isinstance(m, StreamEvent):
     e, t = m.event, m.event.get('type')
     if m.parent_tool_use_id: return
@@ -175,7 +197,7 @@ def on_message(sid, r, m):
           if text: replies[sid] = text
         elif isinstance(m.content, list): doing(r, 'thinking')  # tool results went back
         check(sid)
-      s = agents.sessions.get(sid)
+      s = sessions.sessions.get(sid)
       if s:
         s['last'] = time.time()
         if not os.path.exists(s['path']): s['path'] = find_transcript(sid) or s['path']
@@ -184,6 +206,12 @@ def on_message(sid, r, m):
     with cond:
       r['error'] = 'Stopped.' if r.get('stopping') else '\n'.join(m.errors or []) or m.result or m.subtype
       if m.api_error_status: r['error'] += f' (HTTP {m.api_error_status})'
+  elif isinstance(m, SystemMessage) and m.subtype == 'session_title_changed':  # /rename
+    with cond:
+      s = sessions.sessions.get(sid)
+      if s and m.data.get('title'):
+        s['title'] = m.data['title']
+        changed(True)
 
 
 async def connect(sid, opts, account, env):
@@ -192,8 +220,10 @@ async def connect(sid, opts, account, env):
   stderr = collections.deque(maxlen = 40)
   # Sessions jmpdsk starts get the agent guide (AGENTS.md) after Claude Code's own prompt
   prompt = dict(type = 'preset', preset = 'claude_code', append = guide.text())
+  # A message over max_buffer_size (1 MB by default, e.g. screenshots read in one turn) ends
+  # the session's stream
   c = ClaudeSDKClient(ClaudeAgentOptions(**opts, env = env, include_partial_messages = True,
-    system_prompt = prompt, stderr = stderr.append, can_use_tool = lambda *a: can_use_tool(sid, *a)))
+    max_buffer_size = 64 << 20, system_prompt = prompt, stderr = stderr.append, can_use_tool = lambda *a: can_use_tool(sid, *a)))
   await c.connect()
   c.stderr, c.opts, c.env = stderr, opts, env
   info = await c.get_server_info()
@@ -213,7 +243,7 @@ async def read(sid, c):
       if isinstance(m, (AssistantMessage, StreamEvent)) and not r['running']:
         with cond:  # A turn the session started itself (agent done, timer)
           r.update(running = True, started = time.time(), error = None)
-          if sid in agents.sessions: agents.sessions[sid]['state'] = 'working'
+          if sid in sessions.sessions: sessions.sessions[sid]['state'] = 'working'
           changed(True)
       on_message(sid, r, m)
       if isinstance(m, ResultMessage):
@@ -234,22 +264,27 @@ async def read(sid, c):
     if clients.get(sid) is c:
       clients.pop(sid)
       done(sid)
+      # Stop the CLI: left running, it goes on with the turn beside the next
+      # message's resumed one
+      try: await c.disconnect()
+      except Exception: pass
 
 
 def done(sid):
   '''A turn ended; the client stays connected.  A message sent that the
   transcript lacks failed.  The next one goes out.'''
-  for fut, s in list(waits.values()):
-    if s == sid and not fut.done(): loop.call_soon(fut.cancel)
+  # The main thread's asks end with its turn; background agents' still wait
+  for fut, s, agent in list(waits.values()):
+    if s == sid and not agent and not fut.done(): loop.call_soon(fut.cancel)
   with cond:
     r = run(sid)
     r.update(running = False, partial = '', stopping = False, activity = None)
-    s = agents.sessions.get(sid)
+    s = sessions.sessions.get(sid)
     if s:
       s['path'] = find_transcript(sid) or s['path']
       s['state'], s['last'] = 'idle', time.time()
-      s['title'] = s['title'] or agents.tail_info(s['path'])['title']
-      s.update(agents.context_of(s['path']))
+      s['title'] = s['title'] or sessions.tail_info(s['path'])['title']
+      s.update(sessions.context_of(s['path']))
     check(sid)
     for m in r['queue']:
       # A steering message may only show up in the turn the CLI starts next
@@ -309,13 +344,13 @@ def pump(sid):
       if m['state'] == 'failed': break
       if m['state'] != 'queued': continue
       m.update(state = 'sending', steer = time.time())
-      try: sent[m['qid']] = os.path.getsize(agents.sessions[sid]['path'])
+      try: sent[m['qid']] = os.path.getsize(sessions.sessions[sid]['path'])
       except (OSError, KeyError): sent[m['qid']] = 0
       asyncio.run_coroutine_threadsafe(steer(sid, c, m), loop)
     return changed()
   m = next((m for m in r['queue'] if m['state'] != 'delivered'), None)
   if not m or m['state'] != 'queued' or r['running']: return
-  s = agents.sessions[sid]
+  s = sessions.sessions[sid]
   s['path'] = find_transcript(sid) or s['path']
   r.update(running = True, started = time.time(), partial = '', error = None,
     stopping = False, activity = dict(kind = 'thinking', since = time.time()))
@@ -343,15 +378,24 @@ def enqueue(sid, prompt, opts):
 
 
 def load():
-  'Queue again what was not delivered before a restart.  After agents.seed().'
+  'Queue again what was not delivered before a restart.  After sessions.seed().'
   mine.update(read_json(MINE) or [])
   accounts.update(read_json(ACCOUNTS))
+  settings.update(read_json(SETTINGS))
   with cond:
+    # Owned sessions stay listed, however old
+    for sid in mine:
+      path = find_transcript(sid)
+      if sid not in sessions.sessions and path:
+        s = sessions.session(sid, path, os.path.getmtime(path))
+        s.update(started = sessions.first_time(path) or s['last'], state = 'ended',
+          **sessions.context_of(path))
+      if sid in sessions.sessions: sessions.sessions[sid]['keep'] = True
     for sid, q in read_json(QUEUE).items():
-      if sid not in agents.sessions:  # new, or older than a day
+      if sid not in sessions.sessions:  # new, or older than a day
         cwd = q[0]['opts']['cwd']
-        s = agents.session(sid, find_transcript(sid) or path_for(cwd, sid), time.time())
-        s.update(cwd = cwd, repo = agents.repo_of(cwd), keep = True)
+        s = sessions.session(sid, find_transcript(sid) or path_for(cwd, sid), time.time())
+        s.update(cwd = cwd, repo = sessions.repo_of(cwd), keep = True)
       r = run(sid)
       r['queue'] = q
       check(sid)
@@ -362,8 +406,10 @@ def load():
     changed(True)
 
 
-def turn_options(q, cwd):
-  o = dict(cwd = cwd, model = q.get('model') or None, effort = q.get('effort') or None,
+def turn_options(sid, cwd):
+  'Hold cond.'
+  q = settings_of(sid)
+  o = dict(cwd = cwd, model = q.get('model'), effort = q.get('effort'),
     permission_mode = q.get('mode') or 'bypassPermissions')
   return {k: v for k, v in o.items() if v}
 
@@ -371,18 +417,19 @@ def turn_options(q, cwd):
 def send(q):
   sid, prompt = q['id'], q['prompt']
   with cond:
-    s = agents.sessions.get(sid)
+    s = sessions.sessions.get(sid)
     if not s or not os.path.isdir(s['cwd']): return 404, dict(error = 'Unknown session')
     try: written = os.path.getmtime(s['path'])
     except OSError: written = 0
     if sid not in mine and not q.get('force') and time.time() - RECENT < max(s['last'], written):
       return 409, dict(warn = 'recent')
-    return enqueue(sid, prompt, turn_options(q, s['cwd']))
+    if sid not in settings: settings_of(sid, {k: q.get(k) for k in OPTS})
+    return enqueue(sid, prompt, turn_options(sid, s['cwd']))
 
 
 def path_for(cwd, sid):
   # Claude Code names the project folder after the directory
-  return os.path.join(agents.PROJECTS, ''.join(c if c.isalnum() else '-' for c in cwd), sid + '.jsonl')
+  return os.path.join(sessions.PROJECTS, ''.join(c if c.isalnum() else '-' for c in cwd), sid + '.jsonl')
 
 
 def new(q):
@@ -392,9 +439,13 @@ def new(q):
   sid = str(uuid.uuid4())
   with cond:
     account_of(sid, q.get('account'))
-    s = agents.session(sid, path_for(cwd, sid), time.time())
-    s.update(cwd = cwd, repo = agents.repo_of(cwd), keep = True)
-    return enqueue(sid, q['prompt'], turn_options(q, cwd))
+    settings_of(sid, {k: q.get(k) for k in OPTS})
+    s = sessions.session(sid, path_for(cwd, sid), time.time())
+    s.update(cwd = cwd, repo = sessions.repo_of(cwd), keep = True)
+    if q.get('prompt'): return enqueue(sid, q['prompt'], turn_options(sid, cwd))
+    own(sid)
+    changed(True)
+    return 200, dict(id = sid)
 
 
 def spawn(q):
@@ -430,7 +481,7 @@ def wait(q):
   sid, r = q['id'], run(q['id'])
   busy = lambda: r['running'] or any(m['state'] in ('queued', 'sending') for m in r['queue'])
   with cond:
-    if sid not in agents.sessions: return dict(error = 'Unknown session')
+    if sid not in sessions.sessions: return dict(error = 'Unknown session')
     cond.wait_for(lambda: not busy(), approvals.POLL)
     return dict(running = bool(busy()), reply = replies.get(sid, ''), error = r['error'])
 
@@ -475,7 +526,7 @@ async def interrupt(sid):
   from claude_agent_sdk import PermissionResultDeny
   c = clients.get(sid)
   if not c: return
-  for fut, s in list(waits.values()):
+  for fut, s, _ in list(waits.values()):
     if s == sid and not fut.done():
       fut.set_result(PermissionResultDeny(message = 'Stopped by the user.', interrupt = True))
   try: await asyncio.wait_for(c.interrupt(), 5)
@@ -504,18 +555,18 @@ def archive(q):
   # Its client (and any background agents in it) ends with the session
   if sid in clients: asyncio.run_coroutine_threadsafe(disconnect(sid), loop).result(15)
   with cond:
-    s = agents.sessions.get(sid)
+    s = sessions.sessions.get(sid)
     if not s: return 404, dict(error = 'Unknown session')
     if not os.path.exists(s['path']):  # never written: nothing to keep
-      del agents.sessions[sid]
+      del sessions.sessions[sid]
       runs.pop(sid, None)
       save()
       changed(True)
       return 200, {}
     path = os.path.realpath(s['path'])
-    if not path.startswith(agents.PROJECTS + '/'): return 400, dict(error = 'Not in ~/.claude/projects')
-    move(path, os.path.join(agents.ARCHIVE, os.path.relpath(path, agents.PROJECTS)))
-    del agents.sessions[sid]
+    if not path.startswith(sessions.PROJECTS + '/'): return 400, dict(error = 'Not in ~/.claude/projects')
+    move(path, os.path.join(sessions.ARCHIVE, os.path.relpath(path, sessions.PROJECTS)))
+    del sessions.sessions[sid]
     runs.pop(sid, None)
     save()
     changed(True)
@@ -531,24 +582,85 @@ def account(q):
   if runs.get(sid, {}).get('running'): return 409, dict(error = 'A turn is running')
   if sid in clients: asyncio.run_coroutine_threadsafe(disconnect(sid), loop).result(15)
   with cond:
-    if sid not in agents.sessions: return 404, dict(error = 'Unknown session')
+    if sid not in sessions.sessions: return 404, dict(error = 'Unknown session')
     account_of(sid, q['account'])
     changed(True)
   return 200, {}
 
 
+def set_settings(q):
+  'A session\'s model, effort and mode; a new effort restarts its client at the next turn.'
+  with cond:
+    if q['id'] not in sessions.sessions: return 404, dict(error = 'Unknown session')
+    settings_of(q['id'], {k: q.get(k) for k in OPTS})
+    changed(True)
+  return 200, {}
+
+
+# What the SDK's fork_session counts as transcript entries
+FORKED = 'user', 'assistant', 'attachment', 'system', 'progress'
+
+def branch(q):
+  '''A new session: session q["id"] up to just before its message q["at"],
+  on the same account and settings; with q["rewind"] the original is
+  archived.  {id, prompt}: the new session and the message's text, to edit
+  and send again.'''
+  from claude_agent_sdk import fork_session
+  sid, at = q['id'], q['at']
+  with cond: s = sessions.sessions.get(sid)
+  if not s: return 404, dict(error = 'Unknown session')
+  if q.get('rewind') and runs.get(sid, {}).get('running'): return 409, dict(error = 'A turn is running')
+  prev = text = None
+  with open(s['path'], 'rb') as f:
+    for line in f:
+      try: r = json.loads(line)
+      except ValueError: continue
+      if r.get('uuid') == at:
+        c = r['message'].get('content')
+        text = c if isinstance(c, str) else '\n'.join(b.get('text', '') for b in c if b.get('type') == 'text')
+        break
+      if r.get('type') in FORKED and r.get('uuid') and not r.get('isSidechain'): prev = r['uuid']
+  if text is None: return 404, dict(error = 'No such message')
+  title = s.get('title') if q.get('rewind') else None
+  new_id = fork_session(sid, s['cwd'], prev, title).session_id if prev else str(uuid.uuid4())
+  with cond:
+    account_of(new_id, accounts.get(sid))
+    settings_of(new_id, settings.get(sid, {}))
+    n = sessions.session(new_id, os.path.join(os.path.dirname(s['path']), new_id + '.jsonl'), time.time())
+    n.update(cwd = s['cwd'], repo = s.get('repo'), keep = True)
+    own(new_id)
+    changed(True)
+  if q.get('rewind'): archive(dict(id = sid))
+  return 200, dict(id = new_id, prompt = text)
+
+
+def archived(sid): return next((a for a in sessions.archived() if a['id'] == sid), None)
+
+
 def restore(q):
   sid = q['id']
   with cond:
-    a = next((a for a in agents.archived() if a['id'] == sid), None)
+    a = archived(sid)
     if not a: return 404, dict(error = 'Not archived')
-    path = os.path.join(agents.PROJECTS, os.path.relpath(a['path'], agents.ARCHIVE))
+    path = os.path.join(sessions.PROJECTS, os.path.relpath(a['path'], sessions.ARCHIVE))
     if os.path.exists(path) or os.path.exists(path[:-6]):
       return 409, dict(error = 'The original path exists')
     move(a['path'], path)
-    agents.archive_info.pop(a['path'], None)
-    s = agents.session(sid, path, a['last'])
-    s.update(started = a['started'], state = 'ended', keep = True, **agents.context_of(path))
+    sessions.archive_info.pop(a['path'], None)
+    s = sessions.session(sid, path, a['last'])
+    s.update(started = a['started'], state = 'ended', keep = True, **sessions.context_of(path))
+    changed(True)
+  return 200, {}
+
+
+def delete(q):
+  'Delete an archived session for good: its transcript and its folder (subagents etc.).'
+  with cond:
+    a = archived(q['id'])
+    if not a: return 404, dict(error = 'Not archived')
+    os.remove(a['path'])
+    if os.path.isdir(a['path'][:-6]): shutil.rmtree(a['path'][:-6])
+    sessions.archive_info.pop(a['path'], None)
     changed(True)
   return 200, {}
 
@@ -583,5 +695,6 @@ def models(cwd):
 
 
 POST = dict(send = send, new = new, cancel = cancel, retry = retry, answer = answer,
-  stop = stop, archive = archive, restore = restore, account = account, spawn = spawn)
+  stop = stop, archive = archive, restore = restore, delete = delete, account = account, spawn = spawn,
+  settings = set_settings, branch = branch)
 GET = dict(spawned = spawned, wait = wait)

@@ -1,9 +1,11 @@
-'''The workspace: doc folders served at /<path>/, watched for changes.
+'''The workspace: its file names the repos, folders beside it, each served at
+/<repo>/<path> (handler.file) and each with its issues.
 
-A change to a served file sends its URLs to open pages, which reload when the
-page or something it loaded changed.  The workspace file is watched too.'''
-import html, json, os, re, time
-from . import artifacts
+A change to the workspace file, a widget, an artifact or a repo file served
+lately (files.py) sends its URLs to open pages, which reload when the page or
+something it loaded changed.'''
+import json, os, re, sys, time
+from . import artifacts, files
 from .core import ROOT, bump, cond, read_json, walk
 
 WIDGETS = os.path.join(ROOT, 'widgets')
@@ -27,79 +29,56 @@ INJECT = b'''<script>(() => {
 
 path = None             # the workspace file
 ws = {}                 # its contents
-projects = progress = None
-mounts = []             # [(url prefix, folder)], longest prefix first
+folder = None           # its folder, where the repos are
+repos = {}              # repo -> {prefix, sites}
+roots = {}              # repo -> its folder, symlinks resolved
 changed_urls = '[]'     # last unnamed SSE event
 workspace_json = '{}'   # last /_workspace body
-titles = {}             # doc path -> (mtime, title)
+
+
+def initials(name): return ''.join(w[0] for w in re.split(r'[^A-Za-z0-9]+', name) if w).upper()
 
 
 def load():
-  global ws, projects, progress, mounts
-  d = read_json(path)
-  root = os.path.realpath(os.path.expanduser(d.get('projects', '~/projects')))
-  m = [('/' + p.strip('/') + '/', os.path.realpath(os.path.join(root, p)))
-    for p in d.get('docs', [])]
-  ws, projects, mounts = d, root, sorted(m, key = lambda x: -len(x[0]))
-  progress = os.path.join(root, d['progress']) if d.get('progress') else None
+  'Read the workspace file.  ValueError when two repos have one prefix.'
+  global ws, folder, repos, roots
+  d, rs, by = read_json(path), {}, {}
+  for k, v in d.get('repos', {}).items():
+    p = (v or {}).get('prefix') or initials(k)
+    if p in by: raise ValueError(f'repos {by[p]} and {k} both have the prefix {p}; give one a "prefix"')
+    by[p], rs[k] = k, dict(prefix = p, sites = (v or {}).get('sites', []))
+  folder = os.path.dirname(path)
+  ws, repos, roots = d, rs, {k: os.path.realpath(os.path.join(folder, k)) for k in rs}
+
+
+def progress_changed():
+  'The issues changed, so /_/progress.json did: send it as a changed file.  Hold cond.'
+  global changed_urls
+  changed_urls = '["/_/progress.json"]'
+  bump('files')
 
 
 def translate(url):
-  'File for a URL path, or None.'
-  if url == '/_/progress.json': return progress
-  for prefix, root in [('/_/', WIDGETS)] + mounts + [('/', APP)]:
+  'File for a URL path of the widgets (/_/) or the app, or None.'
+  for prefix, root in ('/_/', WIDGETS), ('/', APP):
     if (url + '/').startswith(prefix):
       rel = os.path.normpath(url[len(prefix):]).lstrip('/')
       return None if rel.startswith('..') else os.path.join(root, rel)
 
 
 def urls_of(p):
-  'URLs a file is served at.'
-  out = ['/_/progress.json'] if p == progress else []
-  for prefix, root in mounts + [('/_/', WIDGETS)]:
-    if p.startswith(root + '/'): out.append(prefix + os.path.relpath(p, root))
-  return out + artifacts.urls_of(p)
+  'URLs a widget or artifact file is served at.'
+  return ['/_/' + os.path.relpath(p, WIDGETS)] * p.startswith(WIDGETS + '/') + artifacts.urls_of(p)
 
 
-DOCS = ('.html', '.md')
-
-
-def title(p):
-  # An HTML doc's <title>, a markdown doc's first heading, else its name
-  t = os.path.getmtime(p)
-  if titles.get(p, (None,))[0] != t:
-    with open(p, 'rb') as f: head = f.read(16384)
-    m = re.search(rb'^#\s+(.+)$', head, re.M) if p.endswith('.md') else \
-      re.search(rb'<title>(.*?)</title>', head, re.S | re.I)
-    titles[p] = t, html.unescape(m[1].decode(errors = 'replace').strip()) if m else \
-      os.path.splitext(os.path.basename(p))[0]
-  return titles[p][1]
-
-
-def workspace():
-  out = []
-  for p in ws.get('docs', []):
-    url, root = '/' + p.strip('/') + '/', os.path.realpath(os.path.join(projects, p))
-    docs = []
-    for f in walk(root):
-      if not f.endswith(DOCS): continue
-      try: docs.append(dict(url = url + os.path.relpath(f, root), title = title(f)))
-      except OSError: pass
-    out.append(dict(project = p.split('/')[0], path = p.strip('/'), url = url,
-      docs = sorted(docs, key = lambda d: d['url'])))
-  return dict(title = ws.get('title', ''), docs = out)
-
-
-def docs():
-  return sorted(d['url'] for f in workspace()['docs'] for d in f['docs'])
+def workspace(): return dict(title = ws.get('title', ''), repos = [dict(key = k) for k in repos])
 
 
 def snapshot():
   s = {}
-  for p in [path, progress] + [f for r in [WIDGETS] + [r for _, r in mounts] for f in walk(r)] + \
-      artifacts.files():
+  for p in [path, *walk(WIDGETS), *artifacts.files()]:
     try: s[p] = os.stat(p).st_mtime_ns
-    except (OSError, TypeError): pass
+    except OSError: pass
   return s
 
 
@@ -109,16 +88,15 @@ def watch():
   last = snapshot()
   while True:
     time.sleep(0.5)
-    now = snapshot()
-    if now == last: continue
+    now, seen = snapshot(), files.changed()
+    if now == last and not seen: continue
     paths = {p for p in now.keys() | last.keys() if now.get(p) != last.get(p)}
-    if path in paths:
-      load()
-      now = snapshot()
-    urls = sorted({u for p in paths for u in urls_of(p)})
-    w = json.dumps(workspace()) if path in paths or any(p.endswith(DOCS) for p in paths) \
-      else workspace_json
     last = now
+    if path in paths:
+      try: load()
+      except ValueError as e: print('jmpdsk: ' + str(e), file = sys.stderr)
+    urls = sorted({u for p in paths for u in urls_of(p)} | set(seen))
+    w = json.dumps(workspace())
     with cond:
       if urls:
         changed_urls = json.dumps(urls)

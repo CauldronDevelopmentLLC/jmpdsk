@@ -9,9 +9,7 @@ description = "One local web app for a workspace of plan docs and the Claude Cod
 readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
-
-[project.optional-dependencies]
-remote = ["claude-agent-sdk"]
+dependencies = ["claude-agent-sdk"]
 
 [project.scripts]
 jmpdsk = "jmpdsk.__main__:main"

@@ -1,0 +1,7 @@
+#!/bin/sh -e
+# Builds dist/jmpdsk-<version>-py3-none-any.whl with the web app inside: needs
+# Node.js and npm.  dist/jmpdsk-latest.whl links to it.  pip needs the real
+# name: pipx install --force "$(realpath dist/jmpdsk-latest.whl)"
+cd "$(dirname "$(realpath "$0")")/.."
+python3 -m pip wheel --no-deps -w dist .
+ln -sf "$(basename "$(ls -t dist/jmpdsk-*-py3-none-any.whl | head -1)")" dist/jmpdsk-latest.whl

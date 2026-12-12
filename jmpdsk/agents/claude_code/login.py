@@ -1,5 +1,5 @@
 '''The Claude login, through the CLI's own commands: "auth status", and in
-remote mode "auth login" (subscription) in a pseudo-terminal and "auth
+"auth login" (subscription) in a pseudo-terminal and "auth
 logout".  Login prints a sign-in URL; the page the browser lands on after
 sign-in shows a code, which goes back to the CLI.  One login at a time; an
 abandoned one is killed after TIMEOUT.'''

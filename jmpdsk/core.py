@@ -8,7 +8,7 @@ DAY = 86400
 
 # SSE streams wait on cond; each counter counts changes of one kind
 cond = threading.Condition()
-versions = dict(files = 0, workspace = 0, agents = 0, remote = 0, artifacts = 0, open = 0)
+versions = dict(files = 0, workspace = 0, agents = 0, remote = 0, artifacts = 0, open = 0, issues = 0, terminals = 0)
 
 
 def bump(*kinds):

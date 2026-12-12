@@ -9,7 +9,7 @@ from .core import bump, cond, read_json, versions, walk
 
 FILE = 'artifacts.json'
 NAME = re.compile(r'[a-z0-9][a-z0-9_.-]{0,63}$')
-items = {}  # id -> {id, session, title, kind: file|dir|proxy, created, path, port?}
+items = {}  # id -> {id, session, title, kind: file|dir|proxy, created, path, port?, archived?}
 opened = []  # (open version, id) of recent open requests, for the app windows' streams
 windows = [0]  # app windows listening for them
 
@@ -31,7 +31,7 @@ def put(a):
 
 
 def add(q):
-  'A file or folder.  The same path again in the same session updates its entry.'
+  'A file or folder.  The same path again in the same session updates its entry, archived or not.'
   path, session = os.path.realpath(q['path']), q.get('session') or 'unassigned'
   if not os.path.exists(path): return 400, dict(error = 'no such file: ' + path)
   with cond:
@@ -46,7 +46,7 @@ def add(q):
 
 
 def proxy(q):
-  'A web server on a loopback port.  The same name again replaces it.'
+  'A web server on a loopback port.  The same name again replaces it, archived or not.'
   name, port, path = q['name'], int(q['port']), '/' + q.get('path', '/').strip('/')
   if not NAME.match(name): return 400, dict(error = 'name: lower case letters, digits, "_.-"')
   if not 0 < port < 65536: return 400, dict(error = 'bad port')
@@ -56,7 +56,17 @@ def proxy(q):
       title = q.get('title') or name, kind = 'proxy', port = port, path = path, created = time.time()))
 
 
+def archive(q, on = True):
+  'Archive artifact q["id"] (listed apart, still served), or restore it.'
+  with cond:
+    a = items.get(q['id'])
+    if not a: return 404, dict(error = 'no artifact ' + q['id'])
+    a = {k: v for k, v in a.items() if k != 'archived'}
+    return put(dict(a, archived = time.time()) if on else a)
+
+
 def remove(i):
+  'Unregister artifact i, archived or not.'
   with cond:
     if not items.pop(i, None): return 404, dict(error = 'no artifact ' + i)
     save()
@@ -73,7 +83,7 @@ def show(q):
     return 200, dict(windows = windows[0])
 
 
-POST = dict(add = add, proxy = proxy, open = show)
+POST = dict(add = add, proxy = proxy, open = show, archive = archive, restore = lambda q: archive(q, False))
 
 
 def find(path):
@@ -117,7 +127,7 @@ def urls_of(p):
 def cli(args):
   p = argparse.ArgumentParser(prog = 'jmpdsk artifact', description = 'Publish files, folders and '
     'local web servers in jmpdsk, by Claude session.  Talks to the running server at $JMPDSK_URL, '
-    'else https://localhost:$JMPDSK_PORT (8253).')
+    'else the last one started (~/.config/jmpdsk/url).')
   sub = p.add_subparsers(dest = 'cmd', required = True)
   add_ = sub.add_parser('add', help = 'a file or folder, served at /_a/<id>/')
   add_.add_argument('path')
@@ -132,7 +142,9 @@ def cli(args):
     s.add_argument('--open', action = 'store_true', help = 'then show it in the app, as open does')
   sub.add_parser('open', help = "show one in the app windows' rightmost pane").add_argument('id')
   sub.add_parser('list', help = 'id, kind, session, title and target of each')
-  sub.add_parser('remove', help = 'unregister one; its files stay').add_argument('id')
+  sub.add_parser('archive', help = 'list one apart, still served; add or proxy again restores it').add_argument('id')
+  sub.add_parser('restore', help = 'list an archived one with its session again').add_argument('id')
+  sub.add_parser('remove', help = 'unregister one, archived or not; its files stay').add_argument('id')
   o = p.parse_args(args)
 
   if o.cmd == 'list':
@@ -140,6 +152,7 @@ def cli(args):
       target = f'127.0.0.1:{a["port"]}{a["path"]}' if a['kind'] == 'proxy' else a['path']
       print('\t'.join((a['id'], a['kind'], a['session'], a['title'], target)))
   elif o.cmd == 'remove': client.call('DELETE', '/_artifacts/' + o.id)
+  elif o.cmd in ('archive', 'restore'): client.call('POST', '/_artifacts/' + o.cmd, dict(id = o.id))
   elif o.cmd == 'open': show_cli(o.id)
   else:
     q = dict(title = o.title, session = o.session)

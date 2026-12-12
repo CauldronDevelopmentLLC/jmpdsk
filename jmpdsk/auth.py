@@ -1,9 +1,9 @@
 '''Access: one token, session cookies signed by a secret, and TLS.
 
 Files in DIR ($JMPDSK_CONFIG, else ~/.config/jmpdsk), readable by the
-owner only: token, secret, and the self-signed cert.pem and key.pem.  The
-token and secret are read on every request, so a new token signs everyone
-out at once.'''
+owner only: token, secret, url (the last server started's) and the
+self-signed cert.pem and key.pem.  The token and secret are read on every
+request, so a new token signs everyone out at once.'''
 import hashlib, hmac, ipaddress, os, re, secrets, socket, ssl, subprocess, sys
 from urllib.parse import parse_qsl, urlencode, urlparse
 

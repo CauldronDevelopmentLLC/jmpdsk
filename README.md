@@ -1,15 +1,15 @@
 # jmpdsk
 
-jmpdsk is one local web app for a workspace of plan docs and the Claude Code
-agents that work on them.
+jmpdsk is one local web app for a workspace of repos, their plan docs and
+issues, and the Claude Code agents that work on them.
 
-- Serves the HTML docs of several project folders. Pages reload by themselves
-  when a file changes and keep their scroll position.
+- Serves the files of several repos; docs are just files. Pages reload by
+  themselves when a file changes and keep their scroll position.
 - Draws progress charts and decision lists in every doc from one
-  `progress.json`, with shared widgets.
+  `progress.json`, built from the issues, with shared widgets.
 - Shows every Claude Code session, its agents, timers, status lines and
   transcript live, plus plan usage and context size.
-- With `--remote`, drives sessions: send, queue, stop, answer questions,
+- Drives sessions: send, queue, stop, answer questions,
   start new ones, archive.
 
 The HTTP API is in [API.md](API.md).
@@ -19,13 +19,16 @@ The HTTP API is in [API.md](API.md).
 ## Install
 
 ```sh
-pip install "jmpdsk[remote] @ git+https://github.com/CauldronDevelopmentLLC/jmpdsk"
+pip install "jmpdsk @ git+https://github.com/CauldronDevelopmentLLC/jmpdsk"
 ```
 
 Needs Python 3.11 or later, and Node.js with npm to build the web app.
-`[remote]` adds the Claude Agent SDK for `--remote`; leave it out
-otherwise. Install where Claude Code finds `jmpdsk` on its `PATH` (e.g.
+Install where Claude Code finds `jmpdsk` on its `PATH` (e.g.
 `pipx install` instead of `pip install`): its hooks run `jmpdsk hook`.
+
+`bin/build-wheel` builds `dist/jmpdsk-<version>-py3-none-any.whl` with the
+app inside, to install elsewhere without Node.js:
+`pipx install --force "$(realpath dist/jmpdsk-latest.whl)"`.
 
 From a clone, `bin/jmpdsk` runs the tree; build the app first with
 `cd app && npm install && npm run build`.
@@ -33,37 +36,52 @@ From a clone, `bin/jmpdsk` runs the tree; build the app first with
 ## Run
 
 ```sh
-jmpdsk serve [workspace.json] [--remote] [--port N]
+jmpdsk serve [<name>.jmpdsk] [--port N]
 ```
 
 It prints the URL to open, with the access token, and the certificate's
-fingerprint (see Security). The default workspace is
-`~/projects/jmpdsk.json`. The port is `--port`, else the workspace's `port`,
-else 8253. `jmpdsk --help` lists all options.
+fingerprint (see Security). The default workspace file is the one
+`*.jmpdsk` in the current folder. The port is `--port`, else the workspace's `port`, else
+8253. `jmpdsk --help` lists all options.
 
 ## Workspace file
 
+A JSON file, usually `<name>.jmpdsk` (any name works), in the folder that
+holds its repos:
+
 ```json
-{"title": "My workspace", "projects": "~/projects",
- "docs": ["myproject/docs", "otherproject/design"],
- "progress": "myproject/docs/progress.json", "port": 8253}
+{"title": "My workspace", "port": 8253,
+ "repos": {"myproject": {"prefix": "MP", "sites": ["localhost:3000"]},
+           "otherproject": {}}}
 ```
 
 - `title`: shown in the app.
-- `projects`: the base folder. The other paths are relative to it. Its
-  subfolders are the directories offered for new sessions.
-- `docs`: doc folders. Each one is served at its own path, e.g.
-  `/myproject/docs/plan.html`. HTML files in subfolders are included.
-- `progress`: the one progress file, also served at `/_/progress.json`.
-- `modules`: agent modules and their settings (see Modules). Adding or
+- `repos`: the repos, each a subfolder beside the workspace file, served at
+  `/<repo>/<path>` (e.g. `/myproject/docs/plan.html`) and each with its
+  issues. `prefix`: of its issue refs (MP-12); default the initials of its
+  name in capitals (`other-project` is OP); two repos with one prefix is an
+  error. `sites`: the hosts the notes extension files issues from. The
+  workspace's folder's subfolders are the directories offered for new
+  sessions.
+- `agents`: the agents to use and their settings (see Agents). Adding or
   removing one needs a restart; settings apply at once.
 - `port`: needs a restart. All other edits apply at once.
 
+The issues live beside the workspace file, in
+`.jmpdsk/<name>/` (`issues.db` and `shots/`). A store from before, in
+`<name>.issues/`, moves there on start.
+
 ## Claude Code settings
 
-Add to `~/.claude/settings.json`. If jmpdsk runs on another port, set
-`JMPDSK_PORT` (or `JMPDSK_URL`, e.g. `http://localhost:8253` with `--http`)
-for `jmpdsk hook`, `jmpdsk status` and `jmpdsk statusline`.
+`jmpdsk serve` adds these to `~/.claude/settings.json` when they are missing.
+It keeps your other hooks and an existing `statusLine`.
+
+`jmpdsk hook`, `jmpdsk status`, `jmpdsk statusline` and the other client
+commands find the server at `$JMPDSK_URL`, which the server sets in every
+session and terminal it starts, else at the URL in `~/.config/jmpdsk/url`,
+which the server writes when it starts, else at `https://localhost:8253`.
+With two servers running, terminals and sessions started outside jmpdsk
+talk to the one started last.
 
 ```json
 {
@@ -93,14 +111,14 @@ jmpdsk is not running, or the hour passes, Claude Code asks its own way.
 The Notification hook shows a prompt jmpdsk cannot answer (e.g. a sandbox
 network request) as waiting in its terminal.
 
-## Modules
+## Agents
 
-Agents come from modules. Today there is one: Claude Code (`claude`), on by
-default. With more than one, the tree groups sessions by module.
+Today there is one kind of agent: Claude Code (`claude`), on by default.
+With more than one, the tree groups sessions by agent.
 
 ### Accounts and login
 
-Each session jmpdsk starts (`--remote`) runs on an account of its own;
+Each session jmpdsk starts runs on an account of its own;
 sessions on different accounts run side by side:
 
 - `subscription`: your Claude login (the CLI's, in `~/.claude`).
@@ -113,6 +131,9 @@ logged in, else the first key. Switching restarts the session's Claude
 process, which ends its background agents and timers. Sessions started
 elsewhere (VS Code, a terminal) keep their own login.
 
+Model, effort and permissions are per session too, set the same way. The
+New session dialog's choices are the defaults for the next new session.
+
 Agents can start sessions too, on any account, when you ask them to:
 `jmpdsk session new` (see AGENTS.md). One on another account than its
 parent's waits for your approval.
@@ -120,7 +141,7 @@ parent's waits for your approval.
 Name the keys in the workspace file, one way each:
 
 ```json
-"modules": {"claude": {"api_key_env": "ANTHROPIC_API_KEY",
+"agents": {"claude": {"api_key_env": "ANTHROPIC_API_KEY",
                        "openrouter_key_file": "~/.config/jmpdsk/openrouter-key"}}
 ```
 
@@ -154,10 +175,11 @@ with a key, token totals too.
   The bell turns on browser notifications while the page is hidden.
 - **Tree** (left): Agents (sessions with their agents and timers, then
   archived sessions) and Docs (by folder). Click an entry to open it.
-- **Tabs**: an entry opens in the active group's current tab. Lock a tab
-  to keep it; the next entry then opens in a new tab.
+- **Tabs**: an entry opens in a new tab of the active group, or focuses its
+  tab when already open. Lock a tab (right-click) to keep it: it then closes
+  only from its menu.
 - **Groups**: 1, 2 or 3 tab groups side by side. Drag the dividers to resize.
-- **Remote mode** (`--remote`), in a session's tab:
+- **Driving a session**, in its tab:
   - **Send**: Enter sends, Shift+Enter is a new line. Up and Down walk past
     prompts. `/` lists the slash commands. Pick model, effort and
     permission mode per message.
@@ -165,7 +187,12 @@ with a key, token totals too.
   - **Stop**: interrupts the turn. Background agents and timers stay.
   - **Questions**: questions and tool approvals open as a panel to answer or
     decline.
-  - **New**: start a session in a project directory with a first prompt.
+  - **New**: start a session in a project directory; it opens empty, and
+    your first message starts it.
+  - **Fork** and **Rewind**, on your messages in a session's log: a new
+    session from just before that message, with its text in the message
+    box to edit and send. Rewind also archives the original. Files stay as
+    they are.
   - **Archive / Restore**: moves a session to `~/.claude/archive` and back.
   - A session active elsewhere in the last 3 minutes (e.g. in VS Code) asks
     before you send.
@@ -181,8 +208,7 @@ with jmpdsk's rights.
 
 ## Security
 
-jmpdsk shows your transcripts and, with `--remote`, runs Claude with full
-tool access. Only holders of its token get in.
+jmpdsk shows your transcripts and runs Claude with full tool access. Only holders of its token get in.
 
 - **The URL**: `jmpdsk serve` prints
   `jmpdsk at https://<host>:<port>/?token=<token> certificate SHA-256 <fp>`.
@@ -193,6 +219,12 @@ tool access. Only holders of its token get in.
   browser warns. Before you accept it, compare its SHA-256 fingerprint (the
   lock icon, certificate details) with the printed one. Equal: it is your
   server.
+- **Trusting the certificate**: some browsers (Brave) show the page after
+  the warning but fail the app's requests. The app then shows a banner:
+  download the certificate (`/_cert`), import it in
+  `brave://certificate-manager/localcerts/usercerts` (Chrome:
+  `chrome://`) under Trusted Certificates, reload. Each server has its own
+  certificate.
 - **New token**: `jmpdsk token --new` replaces it and signs out every
   browser and script at once. Then open the new `jmpdsk url`. Hooks and
   scripts read the token file each time.
@@ -211,11 +243,11 @@ tool access. Only holders of its token get in.
 - Browsers can only POST from jmpdsk's own pages (the `Origin` check).
 - The files live in `~/.config/jmpdsk/` (`$JMPDSK_CONFIG`), readable by
   you only.
-- Remote mode runs Claude with the permission mode you pick. The default is
+- jmpdsk runs Claude with the permission mode you pick. The default is
   `bypassPermissions`: Claude runs tools without asking.
 - Usage polling reads the Claude login token from
   `~/.claude/.credentials.json` and sends it only to `api.anthropic.com`.
-- API and OpenRouter keys (see Modules) are read fresh for each session and
+- API and OpenRouter keys (see Agents) are read fresh for each session and
   passed only to the `claude` processes of sessions on that account. They
   are never logged or shown. No session gets the server's own
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL`.
@@ -230,8 +262,8 @@ GPL-3.0-or-later, see [LICENSE](LICENSE). The Lucide icons in
 Agents working in a workspace follow [AGENTS.md](AGENTS.md): status lines,
 artifacts, the doc rules. `jmpdsk guide` prints it.
 
-## Agent modules
+## New kinds of agent
 
 A new kind of agent (another vendor's CLI) is one new file in
-`jmpdsk/modules/`. What it must provide is in API.md, "Modules". The app
-shows only the actions a module lists.
+`jmpdsk/agents/`. What it must provide is in API.md, "Agents". The app
+shows only the actions an agent lists.

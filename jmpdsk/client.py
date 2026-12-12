@@ -1,20 +1,26 @@
 '''Requests to the running server: jmpdsk hook, status, statusline, account
-and session, and those of jmpdsk artifact.  To $JMPDSK_URL, else https://localhost:
-$JMPDSK_PORT (8253), with the token; the self-signed cert.pem, if any, is
-the CA.'''
+and session, and those of jmpdsk artifact.  To $JMPDSK_URL (set in the
+sessions and terminals a server starts), else the URL in DIR/url (the last
+server started), else https://localhost:8253, with the token; the self-signed
+cert.pem, if any, is the CA.'''
 import argparse, json, os, ssl, sys, urllib.error, urllib.request
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from . import auth
 
 
-def base(): return os.environ.get('JMPDSK_URL') or f'https://localhost:{os.environ.get("JMPDSK_PORT", 8253)}'
+def base():
+  if os.environ.get('JMPDSK_URL'): return os.environ['JMPDSK_URL']
+  try:
+    with open(os.path.join(auth.DIR, 'url')) as f: return f.read().strip()
+  except OSError: return 'https://localhost:8253'
 
 
 def request(method, path, data = None, timeout = 10):
   cert = os.path.join(auth.DIR, 'cert.pem')
   ctx = ssl.create_default_context(cafile = cert if os.path.exists(cert) else None)
-  req = urllib.request.Request(base() + path, data, method = method,
-    headers = {'Authorization': 'Bearer ' + auth.token()})
+  headers, sid = {'Authorization': 'Bearer ' + auth.token()}, os.environ.get('CLAUDE_CODE_SESSION_ID')
+  if sid: headers['X-Jmpdsk-Session'] = sid  # the author of issue changes
+  req = urllib.request.Request(base() + path, data, method = method, headers = headers)
   return urllib.request.build_opener(urllib.request.ProxyHandler({}),
     urllib.request.HTTPSHandler(context = ctx)).open(req, timeout = timeout)
 
@@ -100,7 +106,7 @@ def cli(args):
   for agents.  Only when the owner asks.'''
   parent = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
   p = argparse.ArgumentParser(prog = 'jmpdsk', description = 'Accounts and sessions of the running '
-    'server (--remote).  Start sessions only when the owner asks.')
+    'server.  Start sessions only when the owner asks.')
   sub = p.add_subparsers(dest = 'what', required = True)
   sub.add_parser('account').add_argument('cmd', choices = ['list'])
   s = sub.add_parser('session').add_subparsers(dest = 'cmd', required = True)
@@ -111,6 +117,7 @@ def cli(args):
   n.add_argument('--cwd', default = os.getcwd(), help = 'default: the current directory')
   n.add_argument('--model')
   n.add_argument('--effort')
+  n.add_argument('--issue', help = "e.g. CO-12: the session goes in the issue's thread")
   s.add_parser('wait', help = 'wait for its turn to end; prints its last reply').add_argument('id')
   o = p.parse_args(args)
 
@@ -121,10 +128,13 @@ def cli(args):
   elif o.cmd == 'new':
     q = {k: v for k, v in dict(parent = parent, prompt = o.prompt, account = o.account, cwd = o.cwd,
       model = o.model, effort = o.effort).items() if v}
+    issue = o.issue and '/_issues/' + quote(o.issue, safe = '@')
+    if issue: call('GET', issue)  # it exists
     a = remote('POST', 'spawn', q)
     if 'ask' in a:
       print('waiting for the owner to approve', file = sys.stderr, flush = True)
       a = poll('spawned', dict(ask = a['ask']), bool)
+    if issue: call('POST', issue + '/sessions', dict(id = a['id'], title = o.prompt.strip().split('\n')[0][:80]))
     print(a['id'])
   else:
     a = poll('wait', dict(id = o.id), lambda a: not a['running'])

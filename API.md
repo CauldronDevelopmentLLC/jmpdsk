@@ -1,6 +1,6 @@
 # jmpdsk HTTP API
 
-`jmpdsk serve [workspace.json] [--remote] [--port N] [--host H]
+`jmpdsk serve [<name>.jmpdsk] [--port N] [--host H]
 [--public-name N] [--cert F --key F] [--http [--insecure]]` serves one
 workspace over HTTPS on 127.0.0.1 (default port: the workspace's `port`, else
 8253). JSON bodies and responses. `Cache-Control: no-store` everywhere.
@@ -14,7 +14,9 @@ Every request needs one of:
   sets it (`HttpOnly; Secure; SameSite=Strict; Path=/`, 400 days) and answers
   302 to the same URL without `token`.
 
-Else 401 with a short HTML page. A wrong `?token=` is a 401 even with a valid
+Else 401 with a short HTML page. Only `GET /_cert` needs neither: the
+server's certificate (`application/x-x509-ca-cert`, saved as
+`jmpdsk-<port>.crt`), to trust in a browser; 404 with `--http`. A wrong `?token=` is a 401 even with a valid
 cookie. The cookie is an HMAC of the token with a server secret: a new token
 (`jmpdsk token --new`) ends every session, also on a running server, and
 ends open SSE streams. A POST with the cookie also needs `Origin` (else
@@ -22,7 +24,7 @@ ends open SSE streams. A POST with the cookie also needs `Origin` (else
 Bearer requests need no `Origin`.
 
 Files in `$JMPDSK_CONFIG`, else `~/.config/jmpdsk/` (0700, files 0600):
-`token`, `secret`, and the self-signed `cert.pem`, `key.pem` (made once with
+`token`, `secret`, `url` (see Clients), and the self-signed `cert.pem`, `key.pem` (made once with
 `openssl`: EC P-256, 10 years, SAN: the public name, `localhost`,
 `127.0.0.1`, the `--host` IP). `--cert`/`--key` use other files instead. TLS
 1.2 or later. `--http`: plain HTTP, only on a loopback `--host` unless
@@ -35,93 +37,134 @@ Files in `$JMPDSK_CONFIG`, else `~/.config/jmpdsk/` (0700, files 0600):
 - `jmpdsk token [--new]` prints the token; `--new` replaces it.
 - `jmpdsk guide` prints the agent guide, `AGENTS.md`.
 
+### Clients
+
+The client commands (`jmpdsk hook`, `status`, `statusline`, `issue`,
+`artifact`, `account`, `session`) talk to `$JMPDSK_URL`, else the URL in
+`url`, else `https://localhost:8253`. The server sets `JMPDSK_URL` in the
+environment of every session and terminal it starts, and writes `url` (e.g.
+`https://localhost:8253`) once it listens: with two servers, commands run
+outside them reach the one started last.
+
 ## Workspace
 
-Default file `~/projects/jmpdsk.json`; paths are relative to `projects`:
+A JSON file, usually `<name>.jmpdsk`. Without one named, `jmpdsk serve`
+takes the one `*.jmpdsk` in the current folder. Its repos are folders beside it:
 
 ```json
-{"title": "My workspace", "projects": "~/projects",
- "docs": ["myproject/docs", "otherproject/design"],
- "progress": "myproject/docs/progress.json", "port": 8253}
+{"title": "My workspace", "port": 8253,
+ "repos": {"myproject": {"prefix": "MP", "sites": ["localhost:3000"]},
+           "otherproject": {}}}
 ```
 
-The server watches the file; edits change the mounts without a restart
-(`port` and the list of `modules` need one). `modules`: the agent modules
-to use and their settings (see Modules), e.g.
-`"modules": {"claude": {"api_key_file": "~/.config/jmpdsk/anthropic-key"}}`.
+`repos`: each repo, a subfolder of the workspace file's folder, with its
+issues (see Issues): `prefix` of its refs, default its name's initials in
+capitals (`other-project`: `OP`); two repos with one prefix stop the server
+at start (a later edit with a clash is ignored, with a message). `sites`:
+hosts whose pages file issues to it. The server watches the file; edits
+apply without a restart (`port` and the list of `agents` need one).
+`agents`: the agents to use and their settings (see Agents), e.g.
+`"agents": {"claude": {"api_key_file": "~/.config/jmpdsk/anthropic-key"}}`.
 
 ## Static paths
 
-- `/<doc path>/...`: each doc folder, e.g. `/myproject/docs/plan.html`,
-  `/otherproject/design/email.html`. A folder URL serves its `index.html` or
-  `plan.html`. Served HTML gets the live-reload script (below) unless the
-  URL contains `noreload`.
+- `/<repo>/<path>`: any file of a repo, e.g. `/myproject/docs/plan.html`
+  (see Files).
 - `/_/widgets.js`, `/_/widgets.css`, `/_/agents.js`, `/_/agents.html`: the
-  shared widgets. `/_/progress.json`: the workspace's progress file.
+  shared widgets. `/_/progress.json`: built from the issues,
+  `GET /_issues/progress` (see Issues).
 - `/`: the app (`app/dist/`). Other paths under `/` that are not a file in
   `app/dist/` and have no extension get `app/dist/index.html` (history
-  routing). Without `app/dist/`, `/` redirects to the first doc folder.
+  routing).
 
 ## GET /_workspace
 
 ```json
-{"title": "My workspace", "docs": [
-  {"project": "myproject", "path": "myproject/docs",
-   "url": "/myproject/docs/",
-   "docs": [{"url": "/myproject/docs/plan.html", "title": "..."}]}]}
+{"title": "My workspace", "repos": [{"key": "myproject"}, {"key": "otherproject"}]}
 ```
 
-`title` is the page's `<title>`, else its file name. Docs in subfolders are
-included (`/myproject/docs/engine/x.html`), sorted by URL.
+## Files
 
-## GET /_docs
+Any file in a repo, for viewing. Docs are just files.
 
-`["/myproject/docs/plan.html", ...]`: every served HTML page.
+- `GET /_files?repo=<key>[&all=1]`: `{"repo": "myproject", "files":
+  ["README.md", "src/a.py", ...], "all": false, "truncated": false}`, paths
+  relative to the repo folder, sorted. Git's view: tracked and untracked
+  files, not ignored ones (`git ls-files --cached --others
+  --exclude-standard`); a folder that is not in git is walked without `.git`,
+  `node_modules`, `__pycache__`, `.venv`, `dist` and `build`. `all=1`: every
+  file but `.git`, at most 50000 (`truncated: true` past that). Cached for
+  5 s. 404 for an unknown repo.
+- `GET /<repo>/<path>[?head=N]`: the file, ignored ones too. A folder URL
+  serves its `index.html` or `plan.html` (redirected to end in `/`).
+  `head=N`: only its first N bytes, as is. `X-File-Size`: its whole size.
+  An HTML page without `head` gets the live-reload script (below) unless the
+  URL has `noreload`. `Content-Type`: the real type for HTML, CSS,
+  JavaScript, PDF and images (a page loads its relative assets from beside
+  it); else `text/plain; charset=utf-8`, or for a binary file (a NUL in its
+  first 8 KiB) its type, else `application/octet-stream`. 404 for a path
+  outside the repo (after `..` and symlinks), in `.git`, or not a file.
+
+The last 100 files served are watched: a change sends `/<repo>/<path>`
+(as requested, unquoted) on `/_events`.
 
 ## GET /_events (SSE)
 
 - Unnamed (`onmessage`): `["/myproject/docs/plan.html", ...]`, the URLs
-  of changed files. A widgets file or the progress file also appears under
-  `/_/`. Live reload reloads a page when one of them is the page or a
-  resource it loaded, and keeps its scroll position.
-- `workspace`: the `/_workspace` body, when a doc is added, removed or
-  retitled, or the workspace file changes.
+  of changed files: a repo file served lately (see Files), a widgets file,
+  `/_/progress.json` on each issues change. Live reload reloads a page when
+  one of them is the page or a resource it loaded, and keeps its scroll
+  position.
+- `workspace`: the `/_workspace` body, when the workspace file changes.
 - `agents` (only with `?agents`): the `/_agents` body on every change.
 - `artifacts` (only with `?agents`): the `/_artifacts` body on every change.
+- `terminals` (only with `?agents`): the `/_remote/terminal/list` body on every
+  change. See Terminals.
+- `remote` (only with `?agents`): the `/_remote/runs` body on every change,
+  at most ~10/s while text streams. See Remote actions.
 - `open` (only with `?agents&open`, the app's main window): `"artifact:<id>"`
   for each `POST /_artifacts/open`; the app shows it in its rightmost pane.
+- `terminal` (only with `?stream=<id>`, an id the client picks): the output
+  of the terminals the stream watches. See Terminals.
+- `issues`: `{"ref": "CO-12"}` or `{"project": "<key>", "repo": "<repo>"}`,
+  on each change of an issue, or of a project or a repo's labels. See Issues.
 - `: ping` every 15 s. No event on connect: fetch the GETs first.
 
-The injected script stores its EventSource in `window.DOCS_EVENTS`.
+The browser allows only 6 HTTP/1.1 connections per host, and every open
+stream holds one, so a page opens one stream at most and shares it: the
+injected script and the app (`/_events?agents&stream=<id>`, with `&open` in
+the main window) store theirs in `window.DOCS_EVENTS`; the agents widget uses
+the page's, else, in an app frame, the app's. A doc page holds one stream;
+an app window (main or popped out) one, its doc frames none.
 
 ## Agents
 
-Sessions and agents come from agent modules (see Modules); Claude Code
-(`claude`) is the only one today. Claude Code hooks (`jmpdsk hook`) POST to
+Sessions and their agents come from the kinds of agent jmpdsk knows (see
+Agents, below); Claude Code (`claude`) is the only one today. Claude Code hooks (`jmpdsk hook`) POST to
 `/_hook` (all events), the
 statusLine command (`jmpdsk statusline`) POSTs to `/_statusline`,
 `jmpdsk status "<name>" "<line>"` POSTs `name`, `line` (form encoded) to
 `/_status`. Each answers an empty 200. `jmpdsk hook` on PermissionRequest
 asks the owner instead (see Approvals). All three send the token as a bearer
-token to `$JMPDSK_URL`, else `https://localhost:$JMPDSK_PORT` (8253), and
-trust the self-signed `cert.pem` if there is one. `jmpdsk hook` posts nothing
+token to the server (see Clients) and trust the self-signed `cert.pem` if
+there is one. `jmpdsk hook` posts nothing
 when `JMPDSK_PROBE` is set: the CLI jmpdsk starts only to read its commands
 and models is no session.
 
 ### GET /_agents
 
 ```json
-{"sessions": [{"id", "module", "path", "cwd", "repo", "title", "started", "last",
+{"sessions": [{"id", "agent", "path", "cwd", "repo", "title", "started", "last",
    "state": "idle|working|ended", "tool": {"name", "input"} | null,
-   "busy": epoch s | null, "model", "ctx", "keep"?, "account"?, "timers": [...],
+   "busy": epoch s | null, "model", "ctx", "keep"?, "account"?, "settings"?, "timers": [...],
    "asks": [ask, ...],      // what waits on the owner: see Approvals
-   "agents": [{"id", "module", "path", "started", "last", "finished", "stopped",
+   "agents": [{"id", "agent", "path", "started", "last", "finished", "stopped",
      "desc", "type", "tool", "busy", "model", "ctx", "asks"}]}],
- "archived": [{"id", "module", "path", "cwd", "repo", "title", "started", "last",
+ "archived": [{"id", "agent", "path", "cwd", "repo", "title", "started", "last",
    "state": "archived", "agents": []}],
  "status": {"<name>": [[epoch s, "line"], ...]},   // last 5 per name
- "modules": [{"id": "claude", "name": "Claude Code",
-   "actions": ["send", "new", ...],  // remote actions; [] without --remote
+ "agents": [{"id": "claude", "name": "Claude Code",
+   "actions": ["send", "new", ...],  // remote actions
    "modes": ["bypassPermissions", ...],  // permission modes, default first
    "plan": true,               // a subscription login: plan limits apply
    "usage": {"limits": [{"kind", "group", "percent", "severity", "resets_at",
@@ -132,13 +175,13 @@ and models is no session.
    "account": "subscription",  // the default for new sessions
    "tokens": {"five_hour": {"calls", "input", "cached", "output"}, "seven_day": {...}},
    "windows": {"<model id>": context window tokens}}],
- "usage": {...}, "tokens": {...},  // the first module's that has them
- "windows": {...},                 // every module's
- "remote": false, "mine": ["<session id>", ...]}
+ "usage": {...}, "tokens": {...},  // the first agent's that has them
+ "windows": {...},                 // every agent's
+ "mine": ["<session id>", ...]}
 ```
 
-Times are epoch seconds. `module`: the id of the module the session or
-agent belongs to. Sessions: last 24 h, plus `keep` ones. An ended Claude
+Times are epoch seconds. `agent`: the id of the kind of agent (in
+`agents`) the session or subagent belongs to. Sessions: last 24 h, plus `keep` ones. An ended Claude
 session that never wrote a transcript is dropped. `busy`: when
 the running tool call started (PreToolUse without PostToolUse yet).
 `stopped`: an unfinished agent that died with its session's process (a
@@ -167,20 +210,23 @@ the last 200 records. User and assistant records, without `isMeta` ones. A
 `system` record with subtype `local_command` (a slash command's output, e.g.
 `/usage`) comes as `{type: "user", t, message: {content: "<text>"}}`; the
 text holds `<command-name>`, `<command-args>` or `<local-command-stdout>`
-tags. Only a module's transcripts: for Claude, `.jsonl` under
+tags. Only an agent's transcripts: for Claude, `.jsonl` under
 `~/.claude/projects` or `~/.claude/archive`.
 
 ### GET /_image?path=<file>
 
-An image file under the projects folder or `/tmp/claude-<uid>/`.
+An image file under the workspace's folder, a repo or `/tmp/`.
 
 ## Approvals
 
 Tool approvals and questions (AskUserQuestion) waiting on the owner, from
 every session and agent, in one store. Sources: `jmpdsk hook` on Claude
-Code's PermissionRequest event, and in remote mode the Agent SDK's
+Code's PermissionRequest event, and the Agent SDK's
 `can_use_tool` for sessions this server drives (their PermissionRequest
-hooks get no answer: the SDK asks). No `--remote` needed. Each ask is in
+hooks get no answer: the SDK asks). A driven session in
+bypassPermissions mode asks only questions: its tool approvals (what Claude
+Code still guards, e.g. paths under `~/.claude`) are approved at once and
+logged, one JSON line each, to `~/.cache/jmpdsk/approved.log`. Each ask is in
 `/_agents` under its session (`asks`) or, from a subagent, its agent:
 
 ```json
@@ -203,7 +249,7 @@ that session or agent.
   go into its input. 404 when it is gone, 409 for a terminal prompt, 400
   for a question without answers.
 - `POST /_approvals/ask` (the PermissionRequest hook input) → `{id}`, or
-  `{}` when no module lists it (a session this server drives).
+  `{}` when no agent lists it (a session this server drives).
 - `GET /_approvals/wait?id=<id>` → `{decision}` once answered, else `{}`
   after 25 s; 404 when gone. `decision` is the hook's: `{"behavior":
   "allow"}`, `{"behavior": "allow", "updatedInput": {...}}` (a question)
@@ -227,13 +273,14 @@ leaves, unanswered, when:
 
 Files, folders and local web servers agents publish, by Claude session.
 Registered, not copied. Kept in `$JMPDSK_CONFIG/artifacts.json`. Behind the
-same auth as everything else; no `--remote` needed.
+same auth as everything else.
 
 ```json
 {"id": "report", "session": "<Claude session id>|unassigned", "title": "...",
  "kind": "file|dir|proxy", "created": 1764800000.0,
  "path": "/abs/path",       // proxy: the upstream base path, e.g. "/"
  "port": 5173,              // proxy only
+ "archived": 1764900000.0,  // only when archived
  "url": "/_a/report/"}      // a file: /_a/<id>/<file name>
 ```
 
@@ -241,13 +288,18 @@ same auth as everything else; no `--remote` needed.
 - `POST /_artifacts/add` `{path, title?, session?}` → the artifact. A file
   or folder (absolute path). Its id is the file name without extension,
   lower case, made unique with `-2`, `-3`, ... The same path and session
-  again updates the title. 400 when the path does not exist.
+  again updates the title and restores it. 400 when the path does not exist.
 - `POST /_artifacts/proxy` `{name, port, path?, title?, session?}` → the
   artifact. `name` is its id: `[a-z0-9][a-z0-9_.-]*`, up to 64. The same
-  name again replaces a proxy; 409 when a file or folder has it.
+  name again replaces a proxy, archived or not; 409 when a file or folder
+  has it.
 - `POST /_artifacts/open` `{id}` → `{windows}`: sends `open` to the app
   windows; `windows` counts them. 404 when unknown.
-- `DELETE /_artifacts/<id>` → `{}`. 404 when unknown. The files stay.
+- `POST /_artifacts/archive` `{id}`, `POST /_artifacts/restore` `{id}` →
+  the artifact, `archived` set or dropped. Archived, it is still served.
+  404 when unknown.
+- `DELETE /_artifacts/<id>` → `{}`: unregisters it, archived or not. 404
+  when unknown. The files stay.
 - `/_a/<id>/...`: a file artifact at `/_a/<id>/` and `/_a/<id>/<file
   name>`; a folder's files, a folder URL serving its `index.html` (or
   `plan.html`), else a list of links. HTML gets the live-reload script
@@ -265,29 +317,185 @@ same auth as everything else; no `--remote` needed.
 - Other methods on a file or folder artifact: 405.
 
 `jmpdsk artifact add <path> | proxy <name> <port> [--path P]` (both with
-`[--title T] [--session ID]`), `list`, `remove <id>`: the CLI for these,
-with the token as a bearer token, to `$JMPDSK_URL`, else
-`https://localhost:$JMPDSK_PORT` (8253), trusting `cert.pem` if there is
-one. The session defaults to `$CLAUDE_CODE_SESSION_ID` (Claude Code sets it
+`[--title T] [--session ID]`), `list`, `archive <id>`, `restore <id>`,
+`remove <id>`: the CLI for these,
+with the token as a bearer token, to the server (see Clients), trusting
+`cert.pem` if there is one. The session defaults to `$CLAUDE_CODE_SESSION_ID` (Claude Code sets it
 for its tools; subagents get their parent's), else `unassigned`. In the
 app, a session's artifacts are rows under it; those of no listed session
-are under Artifacts.
+are under Artifacts. Archived ones are in an Archived group there; only
+they can be deleted (unregistered).
 
-## Remote mode (`--remote`)
+## Issues
 
-Each action goes to the module of session `id`, else of `module` (POST
-body or GET query), else the first module that has it; a module's
+The workspace's issues (design: `jmpdsk/docs/issues.html`). The store is
+SQLite beside the workspace file, `<dir>/.jmpdsk/<stem>/issues.db` (e.g.
+`~/projects/.jmpdsk/jmpdsk/` for `~/projects/jmpdsk.jmpdsk`), screenshots in
+its `shots/`. A store in the old place, `<dir>/<stem>.issues/`, moves there
+on start. The server is the only writer; each change is one transaction
+with its events.
+
+The workspace's `repos` are the top-level projects (see Workspace):
+
+```json
+"repos": {"camotics-online": {"prefix": "CO", "sites": ["camotics.org", "localhost:3000"]},
+          "jmpdsk": {"prefix": "JD"}, "cbang": {}}
+```
+
+An issue's ref is its repo's prefix and its number in the repo, `CO-12`.
+Where a ref is taken, `<key>@<project>` (`P1.2@plan-p1`) works too.
+
+Project keys are unique per repo; a repo's key is the workspace's. Where a
+project is taken, `<R>/<key>` names it in repo `R` (its prefix or key:
+`CO/cam`, `P1.2@CO/plan-p1`). A bare key is found in the context's repo (the
+issue's, else the request's `repo` or `site` parameter), else it must be the
+only project with that key; otherwise 400 `project cam: which one? CO/cam,
+JS/cam`.
+
+```json
+Issue   {"ref": "CO-12", "repo": "camotics-online", "n": 12, "project": "<key>", "key": "R3" | null,
+         "parent": "CO-3" | null, "title", "body", "edited", "editor", "priority": "high|normal|low",
+         "size": "S|M|L|", "labels": [], "state": "open|closed",
+         "resolution": "completed|not planned|duplicate" | null, "session": "<id>" | null,
+         "status": "todo|doing|review|done|dropped", "anchor": {...} | null,
+         "chart": {"lane", "col", "label", "span", "opt"} | null, "depends": ["CO-3"],
+         "refs": ["/doc/path.html#card", "artifact:<id>", "repo@sha", "JD-4"], "blocked": bool,
+         "children": ["CO-13"], "comments": n, "questions": n, "shots": [{"name", "url", "path"}],
+         "author", "created", "updated", "closed"}
+Event   {"id", "at", "author", "kind", "data"}
+Project {"key", "repo", "parent": "<key>" | null, "title", "body", "doc", "state", "next", "chart",
+         "prefix", "sites", "counts": {"open", "closed"}}
+Label   {"repo", "name", "color": "#d73a4a", "description"}
+```
+
+- `labels`: names of the repo's labels, as on GitHub. A new repo gets
+  `task`, `decision`, `bug`, `usability`, `documentation`, `feature`,
+  `visual`, `text`, `note` (the extension's issues). An unknown name on an issue makes the label, gray
+  (`#ededed`). `decision` is special: answering the issue's question closes
+  it, and progress.json lists it under `decisions`. Names: no `/`, `@` or
+  `,`, at most 50 characters.
+- `edited`, `editor`: the time and author of the last `body` edit, else null.
+- `blocked`: a `depends` issue is not closed. `children`: the issues whose
+  `parent` this is. `questions`: the open ones. `comments`: their count.
+- `status`: the work status, derived, never set. Closed: `done` when
+  completed, else `dropped`. Open: `review` after a `review` event; `doing`
+  once worked on (a `work` or `review` event), after a reopen or the owner's
+  comment too: the owner's comment on an issue in review sends it back; else
+  `todo`.
+  `session`: the session of its last `work` event, else null.
+- A parent is closed when all its children are (completed if any is, else
+  not planned), else open. Its `status` is its children's: `review` when
+  the open ones all are, `doing` when any is doing, in review or done.
+- `shots[].path`: the file's absolute path, for agents on this machine.
+- `anchor`: the extension's element record; `anchor.page.url` is the page.
+- Project `state`: `paused`, `stopped`, `report`, `idea` or `null`.
+  `prefix` and `sites` only on repos. `counts` include subprojects.
+- Event `data` by `kind`: `created {}`, `comment {text}`, `edit {field,
+  old, new}`, `state {old, new, resolution}`, `depends {add|remove: ref}`,
+  `ref {add|remove: ref}`, `question {questions}` (AskUserQuestion's),
+  `answer {question: <event id>, answers, notes}`, `withdrawn {question}`,
+  `image {name}`, `session {id, title}` (an agent session about the issue),
+  `work {session}` (working on it; the agent's session id, else null),
+  `review {}` (ready for review). Old `state` events may name the states
+  `doing` and `done` and the resolutions `fixed` and `dropped`.
+  An edited comment has `edited` (the last edit's time) and `edits: [{at,
+  by, old}]`, oldest first: each edit's time, author and the text it
+  replaced.
+- `closed`: the time of the last close, null when open.
+- Times are ISO 8601 UTC. Nothing is deleted: close as `not planned`.
+
+Requests:
+
+- `GET /_issues?project=&state=&label=&q=&repo=&site=&page=` → `{issues}`,
+  last updated first. `state`: a comma list, default `open`; `all`. `project` includes subprojects. `label`, repeatable: issues with
+  all of them. `q`: an FTS5 query over title, body and comments. `repo`:
+  one repo's (its key); `site`: the repo listing it; `page`: only issues
+  whose anchor's page has this path.
+- `GET /_issues/<ref>` → the issue with `events`, oldest first.
+- `POST /_issues` `{"issue": {...}}` → the issue. `title` and `project`
+  (a key), `repo` or `site` (its repo) required; `repo` and `site` are the
+  context of `project`. Any field `PATCH` takes. The server sets `ref`,
+  `n`, `author` and the times.
+- `PATCH /_issues/<ref>` `{field: value, ...}` → the issue. Any of
+  `title`, `body`, `priority`, `size`, `labels`, `state`,
+  `resolution`, `anchor`, `chart`, `key`, `parent`, `project` (in the same
+  repo), `depends`, `refs` (whole lists). One event per change. `closed`
+  needs a `resolution`; `open` clears it.
+- `POST /_issues/<ref>/comments` `{text}`, `/questions` `{questions}`,
+  `/answers` `{question, answers, notes}` → the event. A question takes
+  one answer. Answering a `decision` closes it as `completed`.
+  `/withdrawals` `{question}` → the event: the question is withdrawn, no longer
+  open and not answerable; it stays in the thread. `/sessions` `{id,
+  title}` → the event: a session started about the issue (the app starts
+  it first; `jmpdsk session new --issue CO-12` does both). `/work` and
+  `/review` `{}` → the event: working on it (`X-Jmpdsk-Session` the
+  session), ready for review; 400 on a closed issue.
+- `PATCH /_issues/<ref>/comments/<event id>` `{text}` → the event, edited.
+  The owner edits any comment, an agent (`X-Jmpdsk-Session`) only its own,
+  else 403. The search index follows.
+- `PUT /_issues/<ref>/shots/<name>.png` (`image/png`) → `{name, url}`;
+  `GET` the url serves it. Names: letters, digits, `_` and `-`.
+- `GET /_issues/projects` → `{projects}`, flat, parents first.
+- `POST /_issues/projects?repo=` `{"project": {key, parent, ...}}` → the
+  project, in its parent's repo.
+- `PATCH /_issues/projects/<key>?repo=` `{field: value, ...}` → the project: any
+  of `key`, `parent` (same repo), `title`, `body`, `doc`, `state`, `next`,
+  `chart`. A repo's key, parent, prefix and sites are the workspace's.
+- `GET /_issues/labels?repo=|site=` → `{labels}`: the repo's (key or
+  prefix), else every repo's, by repo and name.
+- `PUT /_issues/labels/<repo>/<name>` `{name, color, description}`, all
+  optional → `{labels}` of the repo: makes or changes the label; a new
+  `name` renames it on the repo's issues too. 400 if the name is taken.
+- `DELETE /_issues/labels/<repo>/<name>` → `{labels}`: removes it, from the
+  issues too. Renames and removals add no events.
+- `POST /_issues/import` `{progress.json}` → `{projects, issues}`, the
+  counts. One transaction; 400 if one of its projects exists. Each project
+  goes under its `repo`, else the repo of its doc (`/camotics-online/...`),
+  `groups`, `lanes` and `columns` in its `chart`. Items become issues with
+  their `key`; `lane`, `col`, `label`, `span`, `opt` in `chart`; `note` the
+  first comment; `date` the time of their state event (none without a
+  date). States: `todo` open, `doing` open with a work event, `done` closed
+  completed, `dropped` closed not planned; an item with parts is closed
+  completed when they are all done, else open. `parts` become child issues, key `<item>/<part>`, `chart.lane`
+  the part's key. An edge `[a, b]`: `b` depends on `a`. Decisions become
+  issues labelled `decision` in the first project with their doc (else the repo):
+  `q` the title, `text` the body, a ref to the doc, `layers` in `chart`, a
+  question event (`options` as labels, `recommend` as an extra key of the
+  question) and, when settled, an answer `{q: choice}` with notes
+  `{q: rejected}`; settled is closed completed. `when`: that item depends on
+  the decision.
+- `GET /_issues/progress` → progress.json built from the store, the reverse:
+  projects under the repos, each with its `repo` (ids are per repo), items
+  with parts from children, edges and `when` from dependencies, decisions
+  by their first doc ref. States from `status`: `todo`, `doing`, `review`
+  `done` with `"unconfirmed": true`, `done`, `dropped`; decisions closed not
+  planned or duplicate are left out. `date`: the day of the last state,
+  work or review event or the owner's comment that sent it back, unless
+  todo. It is `/_/progress.json`, and each issues change also sends
+  `["/_/progress.json"]` on `/_events`, so pages reload their charts.
+
+Errors: `{error}` with 400, 403, or 404 for an unknown issue, project, label or path.
+The author is the session's title for a request with `X-Jmpdsk-Session:
+<session id>` (the CLI sends `$CLAUDE_CODE_SESSION_ID`), else its id;
+without the header `owner`.
+
+`jmpdsk issue list|search|show|new|comment|set|project|label|ask|import`: see `jmpdsk issue
+--help` and AGENTS.md.
+
+## Remote actions
+
+Each action goes to the agent of session `id`, else of `agent` (POST
+body or GET query), else the first agent that has it; an agent's
 `actions` in `/_agents` list what it takes, other actions are 404. The
-rest of this section is the Claude module.
+rest of this section is the Claude agent.
 
 The server drives Claude Code sessions through the Claude Agent SDK
-(`pip install "jmpdsk[remote]"`; without it `--remote` exits). One long-lived
+(a dependency of jmpdsk). One long-lived
 SDK client (one `claude` process) per session: the first turn starts it and
 it stays until jmpdsk exits or the session is archived. Each new prompt goes
 to it. Background agents and timers live in that process, so their
 completions and timer fires start turns by themselves; those stream like any
-other turn. At most one turn per session runs at a time. Without
-`--remote` every `/_remote/*` path is 404. Auth as above.
+other turn. At most one turn per session runs at a time. Auth as above.
 
 ### Accounts
 
@@ -295,7 +503,7 @@ Each session the server drives runs on one account, `account` in its
 `/_agents` entry:
 
 - `subscription`: the CLI's Claude login. No auth variables.
-- `api`: `ANTHROPIC_API_KEY=<key>`, from `modules.claude` `api_key_env` (a
+- `api`: `ANTHROPIC_API_KEY=<key>`, from `agents.claude` `api_key_env` (a
   variable name), `api_key_file` (a path) or `api_key`.
 - `openrouter`: OpenRouter's Claude Code setup:
   `ANTHROPIC_BASE_URL=https://openrouter.ai/api`,
@@ -306,7 +514,7 @@ Each session the server drives runs on one account, `account` in its
 
 At start the server takes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
 `ANTHROPIC_BASE_URL` out of its own environment (an `*_key_env` may still
-name them): a session gets only its account's. `accounts` in `modules[]`
+name them): a session gets only its account's. `accounts` in `agents[]`
 lists the usable ones: `subscription` when logged in, a key account when
 the workspace file names its key. `account` is the default for a session
 that has none: the first usable one, else `subscription`. A session keeps
@@ -318,7 +526,7 @@ fails the turn. The commands/models probes run on the default account.
 
 ### Login
 
-`login` in `modules[]` is `claude auth status --json`, read at start, every
+`login` in `agents[]` is `claude auth status --json`, read at start, every
 150 s and after a login or logout. `authMethod`: `claude.ai` for a
 subscription, `none` when logged out. The CLI is the one the Agent SDK
 bundles, else `claude` on PATH, with the server's config directory
@@ -329,9 +537,8 @@ browser on the server. It prints a sign-in URL; signing in there shows a
 code, which goes back to the CLI. One login at a time; one left unfinished
 is killed after 10 minutes.
 
-### State in /_agents (all modes)
+### State in /_agents
 
-- `remote`: `true` in remote mode.
 - `mine`: ids of sessions this server has driven since it started.
 - Sessions this server runs a turn for are `working`, then `idle`. New
   sessions have `keep: true` and are listed even when older than 24 h;
@@ -339,10 +546,10 @@ is killed after 10 minutes.
 - `archived[]`: every session under `~/.claude/archive/<project dir>/`, not
   in `sessions`. `/_log` reads these too.
 
-### GET /_remote/events (SSE)
+### GET /_remote/runs
 
-Unnamed events, each the whole turn state, on every change (at most ~10/s
-while text streams), the first one on connect; `: ping` every 15 s:
+The whole turn state; the `remote` event on `/_events?agents` carries it on
+every change:
 
 ```json
 {"<session id>": {
@@ -407,16 +614,27 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   `{id, qid}`. Queues the prompt for session `id`, resumed in its cwd, also
   while a turn runs: then it goes into that turn at once, for steering (the
   CLI reads it at its next step and records it as a `queued_command`
-  attachment), and the options are not applied. `model`: alias or id; `effort`: low, medium, high,
-  xhigh, max (a new effort restarts the session's client, which ends its
-  background agents and timers); `mode`: default, acceptEdits, plan, auto,
-  dontAsk, bypassPermissions (default bypassPermissions). The options apply
-  when the message goes out. 409 `{"warn": "recent"}` when the session was
+  attachment). The session's own `settings` apply; a session without them
+  (started elsewhere) keeps this message's options as its settings.
+  `model`: alias or id; `effort`: low, medium, high, xhigh, max (a new
+  effort restarts the session's client, which ends its background agents
+  and timers); `mode`: default, acceptEdits, plan, auto, dontAsk,
+  bypassPermissions (default bypassPermissions). 409 `{"warn": "recent"}` when the session was
   not driven by this server and had a hook event or transcript write in the
   last 3 minutes: confirm, then resend with `force: true`.
-- `/_remote/new` `{cwd, prompt, module?, account?, model?, effort?, mode?}`
-  → `{id, qid}`. A new session in directory `cwd`, on `account` (default:
-  the module's `account`); it is in `sessions` at once.
+- `/_remote/new` `{cwd, prompt?, agent?, account?, model?, effort?, mode?}`
+  → `{id, qid?}`. A new session in directory `cwd`, on `account` (default:
+  the agent's `account`), with these settings; it is in `sessions` at
+  once. Without `prompt` it waits for its first `send`; until then it has
+  no transcript and does not survive a restart.
+- `/_remote/branch` `{id, at, rewind?}` → `{id, prompt}`. A new session
+  with session `id`'s transcript up to just before its message `at` (a
+  record's `uuid` in `/_log`), on the same account and settings; `prompt`
+  is that message's text. With `rewind` the original is archived (409
+  while a turn runs). Files are not rewound.
+- `/_remote/settings` `{id, model?, effort?, mode?}` → `{}`. Sets the
+  session's `settings`, kept in `~/.cache/jmpdsk/settings.json`; they apply
+  from its next message.
 - `/_remote/spawn` `{parent, cwd, prompt, account?, model?, effort?}` → as
   `new`, for agents (`jmpdsk session new`); `account` defaults to the
   parent session's. On another account than the parent's (or one not
@@ -449,14 +667,16 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   only leaves the list.
 - `/_remote/restore` `{id}` → `{}`. Moves an archived session back. 409 if
   the original path exists.
+- `/_remote/delete` `{id}` → `{}`. Deletes an archived session's
+  `<id>.jsonl` and `<id>/` for good. 404 unless archived.
 
 ### GET
 
-- `/_remote/dirs` → `["<projects>/<dir>", ...]`: the workspace's projects.
-- `/_remote/commands?cwd=<dir>&module=<id>` → `[{name, description, hint}]`: the slash
+- `/_remote/dirs` → `["<folder>/<dir>", ...]`: the folders beside the workspace file.
+- `/_remote/commands?cwd=<dir>&agent=<id>` → `[{name, description, hint}]`: the slash
   commands the CLI offers there, without a model call; cached per directory.
   Insert as `/<name> `.
-- `/_remote/models?cwd=<dir>&module=<id>` →
+- `/_remote/models?cwd=<dir>&agent=<id>` →
   `[{value, model, name, description, efforts}]`:
   the models the CLI offers (value: alias or id to send as `model`; model: the
   version it resolves to; efforts: supported effort levels). Same cache.
@@ -468,21 +688,65 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   turn ends and its queue is empty (long poll, up to 25 s). `reply`: its
   last assistant text since this server started.
 
-## Modules
+### Terminals
 
-A module brings one kind of agent: a file (or package) in
-`jmpdsk/modules/`, found at start. The workspace file's `modules` names
-the ones to use and holds their settings; without it, the modules with
-`DEFAULT`. `modules.config(ID)` reads a module's settings fresh. A module
-provides:
+The owner's shell (`$SHELL`,
+else `/bin/bash`) in a pseudo-terminal, `TERM=xterm-256color`, started in
+the workspace's folder, with `JMPDSK_URL` (see Clients). A terminal lives until it is closed or jmpdsk exits
+(the shells get SIGHUP when their terminals close); its id is unknown to the
+next server. Its output is counted in bytes from 0, across restarts; the
+last 4 MB are kept for viewers catching up.
 
-- `ID`, `NAME`: its id (`module` in `/_agents`, the key in the workspace
-  file) and display name. `DEFAULT`: used without `modules`.
+- `POST /_remote/terminal/new` `{cols?, rows?}` → `{id}`.
+- `POST /_remote/terminal/write` `{id, data, binary?}` → `{}`: keyboard input,
+  UTF-8 (`binary`: Latin-1, one byte per character). 409 once the shell
+  exited. Send one at a time to keep the order.
+- `POST /_remote/terminal/resize` `{id, cols, rows}` → `{}`.
+- `POST /_remote/terminal/restart` `{id, cols?, rows?}` → `{}`: a new shell
+  in the exited one's last folder (Linux; elsewhere the first one's). 409
+  while it runs.
+- `POST /_remote/terminal/rename` `{id, name}` → `{}`: the name the app
+  shows instead of the shell's title; `""` shows the title again. Kept by
+  restart.
+- `POST /_remote/terminal/close` `{id}` → `{}`: SIGHUP to the shell's
+  process group, SIGKILL after 2 s.
+- `GET /_remote/terminal/list` → `[{id, name, title, cwd, exit, started}]`,
+  oldest first: `name` as renamed (else `""`), `title` the shell's last OSC
+  0/2 title (else `""`), `cwd` its folder as of its last output (Linux;
+  elsewhere the first one's), `exit` as below, `started` Unix time.
+- `POST /_remote/terminal/watch` `{stream, id, at?}` → `{}`: the `/_events`
+  stream `stream` (its `?stream=`) follows terminal `id` from byte `at`;
+  without `at` it stops. 404 when no such stream is open: watch again on the
+  stream's open event (a reconnect is a new stream). The stream's `terminal`
+  events, per watched terminal: its state first and on every change, then its
+  output from the offset, ~50 events/s at most, up to 256 KB each:
+
+```json
+{"id": "<id>", "exit": null}           // running; the exit code once it
+                                       // exited (128 + n: killed by signal n)
+{"id": "<id>", "at": 1024, "data": "<base64>"}  // output from byte at
+{"id": "<id>", "gone": true}           // closed, or this server never had it
+```
+
+`at` is past the asked offset when that much output is no longer kept.
+The app keeps each terminal's output in IndexedDB (`jmpdsk-terminals`,
+about the last 100,000 lines) and asks from where it ends.
+Of the windows showing a terminal only the one with the focus sends input,
+so a query (cursor position, colors) gets one answer.
+
+## Agents
+
+Each kind of agent is a file (or package) in `jmpdsk/agents/`, found at
+start. The workspace file's `agents` names the ones to use and holds their
+settings; without it, the ones with `DEFAULT`. `agents.config(ID)` reads an
+agent's settings fresh. An agent provides:
+
+- `ID`, `NAME`: its id (`agent` in `/_agents`, the key in the workspace
+  file) and display name. `DEFAULT`: used without `agents`.
 - `MODES`: permission modes `mode` takes, the default first; `[]` for none.
-- `setup(remote)`: once at start: read state from disk, start threads.
-  `remote`: `--remote` is on.
+- `setup()`: once at start: read state from disk, start threads.
 - `listing()` → `{sessions, archived, mine?}`: as in `/_agents`, without
-  `module`.
+  `agent`.
 - `owns(id)` → true when session (or archived session) `id` is its own.
 - `read_log(path, offset)` → the `/_log` body, or `None` when the file is
   not its own.
@@ -494,13 +758,13 @@ provides:
 - `POST`, `GET`: remote actions, `{name: f(q)}`. A POST one returns
   `(code, body)`, a GET one the body. Their names are its `actions`. The
   app uses `send`, `stop`, `cancel`, `retry`, `answer`, `new`, `archive`,
-  `restore`, `account`, `login`, `logout`, `commands` and `models`, and
-  only those a module has.
-- `runs()` → its sessions' turn state, as in `/_remote/events`.
+  `restore`, `delete`, `account`, `login`, `logout`, `commands` and `models`, and
+  only those an agent has.
+- `runs()` → its sessions' turn state, as in `/_remote/runs`.
 - `usage()` → `{plan, usage?, tokens?, windows?, login?, accounts?,
-  account?}`, as in `modules[]`. The header shows `login`, `usage.limits`
+  account?}`, as in `agents[]`. The header shows `login`, `usage.limits`
   bars when `plan`, and `tokens` totals unless `plan` is the only account.
 
 `listing`, `usage`, `runs` and the `HOOKS` functions run holding
 `core.cond`; call `core.bump('agents')` (or `'remote'`) after a change
-made outside them. The Claude module is `jmpdsk/modules/claude_code/`.
+made outside them. Claude Code is `jmpdsk/agents/claude_code/`.

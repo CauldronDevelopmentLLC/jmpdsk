@@ -501,7 +501,7 @@
     for (const s of sessions.sort(byRun)) {
       const agents = s.agents.map(a => Object.assign({}, a, {run: !a.finished && !a.stopped,
         st: a.finished ? 'finished' : a.stopped ? 'stopped' : 'running', desc: a.desc || a.type || a.id,
-        agent: true, repo: s.repo, cwd: s.cwd, session: s.desc}))
+        sub: true, repo: s.repo, cwd: s.cwd, session: s.desc}))
         .filter(a => !hideDone || a.run || a.id === sel).sort(byRun)
       for (const x of [s, ...agents])
         if (all || x.run) out.push(Object.assign(x, {status: statusFor(x.desc, new Set())}))
@@ -528,13 +528,13 @@
   function nodeHtml(x, sel, rm) {
     const st = x.status?.at(-1)
     const tip = [busyText(x) || lastAction(x), st && 'Status: ' + st[1]].filter(Boolean).join('\n')
-    // Remote mode: session rows archive, archived ones restore
-    const act = !rm ? '' : x.agent ? '<span></span>' : x.archived ?
+    // Session rows archive, archived ones restore
+    const act = !rm ? '' : x.sub ? '<span></span>' : x.archived ?
       `<button class="ag-icon ag-act" data-act="restore" title="Restore">${I.restore}</button>` :
       `<button class="ag-icon ag-act" data-act="archive" title="Archive">${I.archive}</button>`
     const ask = Object.keys(runs[x.id]?.asks || {}).length ?
       '<span class="ag-qm" title="Waiting for an answer">?</span>' : ''
-    return `<div class="ag-node ${x.agent ? 'agent' : 'session'}${x.id === sel ? ' sel' : ''}"
+    return `<div class="ag-node ${x.sub ? 'agent' : 'session'}${x.id === sel ? ' sel' : ''}"
       data-id="${esc(x.id)}" data-s="${esc(x.st)}" title="${esc(tip)}">
       <span>${ask}${esc(x.desc)}</span><span class="pg-pill" data-s="${esc(x.st)}">${esc(x.st)}</span>
       <span class="ag-age">${x.busy ? `<span class="ag-busy">⏳ ${ago(x.busy)}</span>` : ago(x.last)}</span>${act}${ctxBar(x)}</div>`
@@ -549,7 +549,7 @@
 
   function infoHtml(x) {
     const when = t => t ? new Date(t * 1000).toLocaleString() + ` (${ago(t)} ago)` : ''
-    const rows = [['Repo', x.repo], ['Directory', x.cwd], x.agent && ['Session', x.session],
+    const rows = [['Repo', x.repo], ['Directory', x.cwd], x.sub && ['Session', x.session],
       x.type && ['Type', x.type], ['Started', when(x.started)], ['Last event', when(x.last)],
       x.ctx && ['Context', `${kTok(x.ctx)} of ${kTok(windowOf(x))} tokens` +
         ` (${ctxPct(x).toFixed(0)}%)${x.model ? ', ' + x.model : ''}`],
@@ -583,7 +583,7 @@
       '<span class="ag-mut">Plan usage appears when the docs server has reached Anthropic.</span>'
   }
 
-  // Remote mode: model, effort and permission mode, remembered in this browser
+  // Model, effort and permission mode, remembered in this browser
   const OPTS = {model: ['opus', 'sonnet', 'haiku', 'fable'],
     effort: ['low', 'medium', 'high', 'xhigh', 'max'],
     mode: ['bypassPermissions', 'acceptEdits', 'default', 'plan', 'dontAsk']}
@@ -684,7 +684,7 @@
   // Sent prompts per session, for Up and Down
   const hist = id => JSON.parse(localStorage.getItem('agents-hist:' + id) || '[]')
 
-  // Remote mode: the message box under the selected session's log
+  // The message box under the selected session's log
   function inputInit(w) {
     const el = w.input
     el.innerHTML = `<div class="ag-cmds" hidden></div>
@@ -726,7 +726,7 @@
   }
 
   function input(w, x) {
-    w.input.hidden = !state.remote || x.agent || x.archived
+    w.input.hidden = x.sub || x.archived
     if (w.input.hidden) return
     if (w.inFor !== x.id) {  // drafts and history position per session
       if (w.inFor) w.drafts.set(w.inFor, w.ta.value)
@@ -813,7 +813,7 @@
 
   function render(w) {
     if (w.usage) w.usage.innerHTML = usageHtml()
-    const items = tree(w.page, w.hideDone, w.sel), rm = w.page && !!state.remote
+    const items = tree(w.page, w.hideDone, w.sel), rm = w.page
     let html = items.map(x => nodeHtml(x, w.sel, rm)).join('') ||
       '<p class="ag-mut">No running agents.</p>'
     if (!w.page) return w.tree.innerHTML = html
@@ -854,13 +854,8 @@
     runsKey = key
   }
 
-  let remoteEvents
   const update = s => {
     state = s
-    if (s.remote && !remoteEvents && widgets.some(w => w.page)) {
-      remoteEvents = new EventSource('/_remote/events')
-      remoteEvents.onmessage = e => onRuns(JSON.parse(e.data))
-    }
     widgets.forEach(render)
   }
 
@@ -914,9 +909,19 @@
       widgets.push(w)
     })
     if (!widgets.length) return
-    const es = window.DOCS_EVENTS || new EventSource('/_events?agents')
-    es.addEventListener('agents', e => update(JSON.parse(e.data)))
+    // The page's stream, else (a doc in an app frame) the app's: the browser
+    // has few connections per host.  A frame's listeners leave with it.
+    let es = window.DOCS_EVENTS
+    try {es ||= parent !== window && parent.DOCS_EVENTS} catch {}
+    es ||= new EventSource('/_events?agents')
+    const ac = new AbortController(), on = (k, f) => es.addEventListener(k, e => f(JSON.parse(e.data)), {signal: ac.signal})
+    addEventListener('pagehide', () => ac.abort())
+    on('agents', update)
     fetch('/_agents').then(r => r.json()).then(update)
+    if (widgets.some(w => w.page)) {
+      on('remote', onRuns)
+      fetch('/_remote/runs').then(r => r.json()).then(onRuns)
+    }
     setInterval(() => widgets.forEach(render), 10000)
   })
 })()
