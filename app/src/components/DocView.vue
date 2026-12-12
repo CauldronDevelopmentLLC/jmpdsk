@@ -4,14 +4,16 @@
      here and is fetched again when its file changes. -->
 <script setup>
 import {ref, watch} from 'vue'
-import {changed, docs} from '../lib/store.js'
+import {changed} from '../lib/store.js'
+import {itemOfUrl} from '../lib/files.js'
 import {openItem} from '../lib/layout.js'
 import {markdown} from '../lib/format.js'
 
 const props = defineProps({url: String})
-const md = props.url.endsWith('.md')
+const [path, hash = ''] = props.url.split(/(?=#)/)  // an issue's ref may name a card
+const md = path.endsWith('.md')
 const frame = ref(), html = ref('')
-const src = props.url + (props.url.includes('?') ? '&' : '?') + 'noreload'
+const src = path + (path.includes('?') ? '&' : '?') + 'noreload' + hash
 let y = 0
 
 const fetchMd = () => fetch(props.url).then(r => r.ok ? r.text() : `# ${r.status} ${r.statusText}`)
@@ -19,7 +21,7 @@ const fetchMd = () => fetch(props.url).then(r => r.ok ? r.text() : `# ${r.status
 if (md) fetchMd()
 
 watch(changed, paths => {
-  if (md) return paths.includes(props.url) && fetchMd()
+  if (md) return paths.includes(decodeURIComponent(path)) && fetchMd()
   const w = frame.value?.contentWindow
   if (!w) return
   const used = new Set([w.location.pathname, ...w.performance.getEntriesByType('resource')
@@ -29,8 +31,8 @@ watch(changed, paths => {
   w.location.reload()
 })
 
-// Links in a markdown doc: another workspace doc opens in jmpdsk, #anchors
-// scroll, anything else opens in a new browser tab
+// Links in a markdown doc: a repo file opens in jmpdsk,
+// #anchors scroll, anything else opens in a new browser tab
 function click(e) {
   const a = e.target.closest('a[href]')
   if (!a) return
@@ -38,9 +40,10 @@ function click(e) {
   const href = a.getAttribute('href'), u = new URL(href, location.origin + props.url)
   if (href.startsWith('#')) return e.currentTarget.querySelector(`[id="${CSS.escape(href.slice(1))}"]`)
     ?.scrollIntoView()
-  if (u.origin === location.origin && docs.value.has(u.pathname)) {
-    if (!location.hash.startsWith('#view=')) return openItem('doc:' + u.pathname)
-    location.hash = '#view=' + encodeURIComponent('doc:' + u.pathname)  // a doc alone: show it here
+  const it = u.origin === location.origin && itemOfUrl(u.pathname + u.hash)
+  if (it) {
+    if (!location.hash.startsWith('#view=')) return openItem(it)
+    location.hash = '#view=' + encodeURIComponent(it)  // a file alone: show it here
     return location.reload()
   }
   window.open(u.href, '_blank', 'noopener')
@@ -66,7 +69,7 @@ iframe { flex: 1; width: 100%; border: 0; background: var(--w-surface); color-sc
 .md :deep(h2) { font-size: 1.25rem; margin: 1.4rem 0 .5rem; padding-bottom: .2rem;
   border-bottom: 1px solid var(--w-rule); }
 .md :deep(h3) { font-size: 1.05rem; margin: 1.1rem 0 .4rem; }
-.md :deep(p) { margin: .5rem 0; }
+.md :deep(p) { margin: 1rem 0; }
 .md :deep(ul), .md :deep(ol) { margin: .4rem 0; padding-left: 1.5rem; }
 .md :deep(code) { font-size: .88em; padding: 0 3px; border-radius: 3px; background: var(--w-sunk); }
 .md :deep(pre) { padding: .6rem .8rem; border-radius: 4px; background: var(--w-sunk); overflow-x: auto;

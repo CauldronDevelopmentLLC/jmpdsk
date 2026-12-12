@@ -1,0 +1,75 @@
+'''Repo files: a repo's listing (/_files) in git's view, or every file, and
+any one file under it (/<repo>/<path>).  Files served lately are watched for
+changes.'''
+import mimetypes, os, subprocess, time
+from itertools import islice
+from .core import cond
+
+SKIP = {'.git', 'node_modules', '__pycache__', '.venv', 'dist', 'build'}  # walking a non-git folder
+MAX = 50000     # files in a listing of all files
+TTL = 5         # seconds a listing is cached
+VIEWED = 100    # files watched
+RENDER = ('text/html', 'text/css', 'text/javascript', 'application/javascript', 'application/pdf', 'image/')
+cache = {}      # (root, all) -> (time, listing)
+viewed = {}     # path -> [URL, mtime] of files served lately, oldest first
+
+
+def walk(root, skip):
+  for d, dirs, files in os.walk(root):
+    dirs[:] = [x for x in dirs if x not in skip]
+    for f in files: yield os.path.relpath(os.path.join(d, f), root)
+
+
+def listing(root, every = False):
+  '''Files under folder root: git's view (tracked and untracked, not ignored),
+  else walked; with every, all files but .git, at most MAX.'''
+  hit = cache.get((root, every))
+  if hit and time.time() - hit[0] < TTL: return hit[1]
+  out = None
+  if not every:
+    r = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+      cwd = root, capture_output = True)
+    if not r.returncode: out = set(r.stdout.decode(errors = 'replace').split('\0')[:-1])
+  if out is None: out = list(islice(walk(root, {'.git'} if every else SKIP), MAX + 1))
+  d = dict(files = sorted(out)[:MAX], all = every, truncated = len(out) > MAX)
+  cache[root, every] = time.time(), d
+  return d
+
+
+def resolve(root, rel):
+  'The file rel under folder root, symlinks resolved; None if not a file, outside root or in .git.'
+  p = os.path.realpath(os.path.join(root, rel))
+  if p.startswith(root + '/') and '.git' not in p[len(root) + 1:].split('/') and os.path.isfile(p): return p
+
+
+def kind(p):
+  'Content type: the real one where a browser renders it, else text/plain unless binary.'
+  t = mimetypes.guess_type(p)[0]
+  if t and t.startswith(RENDER): return t + '; charset=utf-8' * t.startswith('text/')
+  with open(p, 'rb') as f: binary = b'\0' in f.read(8192)
+  return t or 'application/octet-stream' if binary else 'text/plain; charset=utf-8'
+
+
+def see(p, url):
+  'File p was served at url: watch it.'
+  with cond:
+    viewed.pop(p, None)
+    viewed[p] = [url, mtime(p)]
+    while len(viewed) > VIEWED: del viewed[next(iter(viewed))]
+
+
+def changed():
+  'URLs of watched files changed since the last call.'
+  out = []
+  with cond:
+    for p, v in viewed.items():
+      t = mtime(p)
+      if t != v[1]:
+        v[1] = t
+        out.append(v[0])
+  return out
+
+
+def mtime(p):
+  try: return os.stat(p).st_mtime_ns
+  except OSError: pass

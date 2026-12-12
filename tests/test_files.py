@@ -1,0 +1,114 @@
+'Repos: listings, files at /<repo>/<path>, refused paths, prefixes; the client finds the server; /_cert'
+import json, os, subprocess, sys, tempfile, threading, unittest, unittest.mock, urllib.error, urllib.request
+
+tmp = tempfile.TemporaryDirectory()
+os.environ['JMPDSK_CONFIG'] = os.path.join(tmp.name, 'config')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from jmpdsk import auth, client, files, workspace
+from jmpdsk.handler import Handler, Server
+
+
+def put(path, text = 'x'):
+  os.makedirs(os.path.dirname(path), exist_ok = True)
+  with open(path, 'w') as f: f.write(text)
+
+
+class Files(unittest.TestCase):
+  @classmethod
+  def setUpClass(cls):
+    root = os.path.realpath(tmp.name)
+    repo = os.path.join(root, 'repo')
+    for p, t in [('a.py', 'print(1)\n'), ('docs/x.html', '<p>x'), ('docs/plan.html', '<p>plan'), ('build/out.txt', ''),
+        ('.gitignore', 'build/\n*.log\n'), ('new.log', ''), ('new.txt', '')]:
+      put(os.path.join(repo, p), t)
+    put(os.path.join(root, 'secret.txt'))
+    put(os.path.join(root, 'plain/node_modules/m.js'))
+    put(os.path.join(root, 'plain/b.c'))
+    os.symlink(os.path.join(root, 'secret.txt'), os.path.join(repo, 'link.txt'))
+    git = lambda *a: subprocess.run(['git', '-C', repo, *a], check = True, capture_output = True)
+    git('init', '-q')
+    git('add', 'a.py', 'docs', '.gitignore')
+    workspace.path = os.path.join(root, 'ws.jmpdsk')
+    with open(workspace.path, 'w') as f: json.dump(dict(repos = {'repo': {'prefix': 'R'}, 'plain': None}), f)
+    workspace.load()
+    files.cache.clear()
+    cls.server = Server(('127.0.0.1', 0), Handler)
+    threading.Thread(target = cls.server.serve_forever, daemon = True).start()
+
+  @classmethod
+  def tearDownClass(cls): cls.server.shutdown()
+
+  def get(self, path):
+    r = urllib.request.Request(f'http://127.0.0.1:{self.server.server_address[1]}{path}',
+      headers = {'Authorization': 'Bearer ' + auth.token()})
+    try:
+      with urllib.request.urlopen(r) as f: return f.status, f.headers, f.read()
+    except urllib.error.HTTPError as e: return e.code, e.headers, b''
+
+  def listing(self, q): return json.loads(self.get('/_files?' + q)[2])
+
+  def test_repos(self):
+    self.assertEqual(workspace.workspace()['repos'], [dict(key = 'repo'), dict(key = 'plain')])
+    self.assertEqual(workspace.repos['plain'], dict(prefix = 'P', sites = []))
+    self.assertEqual(workspace.initials('camotics-online'), 'CO')
+    old = workspace.path
+    workspace.path = os.path.join(tmp.name, 'clash.jmpdsk')
+    with open(workspace.path, 'w') as f: json.dump(dict(repos = {'plain': {}, 'pp': {'prefix': 'P'}}), f)
+    try: self.assertRaisesRegex(ValueError, 'plain and pp', workspace.load)
+    finally:
+      workspace.path = old
+      workspace.load()
+
+  def test_listing(self):
+    self.assertEqual(self.listing('repo=repo'), dict(repo = 'repo', all = False, truncated = False,
+      files = ['.gitignore', 'a.py', 'docs/plan.html', 'docs/x.html', 'link.txt', 'new.txt']))
+    every = self.listing('repo=repo&all=1')['files']
+    self.assertIn('build/out.txt', every)
+    self.assertIn('new.log', every)
+    self.assertFalse([f for f in every if f.startswith('.git/')])
+    self.assertEqual(self.listing('repo=plain')['files'], ['b.c'])  # not git: walked
+    self.assertEqual(self.get('/_files?repo=nope')[0], 404)
+
+  def test_file(self):
+    code, hs, body = self.get('/repo/a.py')
+    self.assertEqual((code, hs['Content-Type'], body), (200, 'text/plain; charset=utf-8', b'print(1)\n'))
+    code, hs, body = self.get('/repo/a.py?head=5')
+    self.assertEqual((body, hs['X-File-Size']), (b'print', '9'))
+    self.assertEqual(self.get('/repo/build/out.txt')[0], 200)  # ignored, still served
+    # A page gets the live-reload script, unless ?noreload; its source with ?head
+    code, hs, body = self.get('/repo/docs/x.html')
+    self.assertEqual((hs['Content-Type'], body), ('text/html; charset=utf-8', b'<p>x' + workspace.INJECT))
+    self.assertEqual(self.get('/repo/docs/x.html?noreload')[2], b'<p>x')
+    self.assertEqual(self.get('/repo/docs/x.html?head=100')[2], b'<p>x')
+    # A folder: its plan.html, at the folder's URL (redirected to /repo/docs/)
+    self.assertEqual(self.get('/repo/docs')[2], b'<p>plan' + workspace.INJECT)
+
+  def test_refused(self):
+    for p in ['/repo/../secret.txt', '/repo/%2E%2E/secret.txt', '/repo/link.txt', '/repo/.git/HEAD',
+        '/repo/build/', '/nope/a.py', '/_files/repo/a.py']:
+      self.assertEqual(self.get(p)[0], 404, p)
+
+  def test_changed(self):
+    self.get('/repo/new.txt')
+    self.assertEqual(files.changed(), [])
+    os.utime(os.path.join(workspace.folder, 'repo/new.txt'), ns = (1, 1))
+    self.assertEqual(files.changed(), ['/repo/new.txt'])
+
+  def test_cert(self):
+    # Public, unlike everything else
+    put(os.path.join(tmp.name, 'cert.pem'), 'PEM')
+    self.server.cert = os.path.join(tmp.name, 'cert.pem')
+    url = f'http://127.0.0.1:{self.server.server_address[1]}'
+    with urllib.request.urlopen(url + '/_cert') as f:
+      self.assertEqual((f.read(), f.headers['Content-Disposition']),
+        (b'PEM', f'attachment; filename="jmpdsk-{self.server.server_address[1]}.crt"'))
+    with self.assertRaises(urllib.error.HTTPError) as e: urllib.request.urlopen(url + '/_workspace')
+    self.assertEqual(e.exception.code, 401)
+
+  def test_client(self):
+    # $JMPDSK_URL, else the url file the last server wrote, else the default
+    with unittest.mock.patch.dict(os.environ, JMPDSK_URL = 'http://a'): self.assertEqual(client.base(), 'http://a')
+    with unittest.mock.patch.dict(os.environ, JMPDSK_URL = ''):
+      self.assertEqual(client.base(), 'https://localhost:8253')
+      auth.write('url', 'http://b')
+      self.assertEqual(client.base(), 'http://b')

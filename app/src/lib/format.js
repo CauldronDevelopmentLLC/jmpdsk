@@ -86,18 +86,24 @@ export function shell(text) {
 }
 
 // Small markdown: fenced code, headings, tables, lists, quotes, paragraphs;
-// inline code, bold, italic and links.  Input is escaped first.
-export const inline = t => esc(t)
+// inline code, bold, italic, images and links.  Input is escaped first.  img(src)
+// resolves an image's other srcs (e.g. names); http(s) and same-origin paths
+// stand.  An image is a link that opens the image dialog.
+export const inline = (t, img) => esc(t)
   .replace(/`([^`]+)`/g, '<code>$1</code>')
   .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
   .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<i>$2</i>')
-  .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) =>
+  .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, t, u) => {
+    u = /^(https?:\/\/|\/(?!\/))/.test(u) ? u : img?.(u)
+    return u ? `<a class="ag-img" href="${u}"><img src="${u}" alt="${t}"></a>` : m
+  })
+  .replace(/(?<!!)\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) =>
     /^(https?:|\/|#|[\w.-]+(\/|$))/.test(u) ? `<a href="${u}" target="_blank">${t}</a>` : m)
 
-// headings: real <h1>–<h6> (documents) instead of bold lines (chat)
-export function markdown(text, headings = false) {
-  const out = [], lines = text.split('\n')
-  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim()))
+// headings: real <h1>–<h6> (documents) instead of bold lines (chat); img: as inline's
+export function markdown(text, headings = false, img) {
+  const out = [], lines = text.split('\n'), span = t => inline(t, img)
+  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => span(c.trim()))
   for (let i = 0; i < lines.length;) {
     const l = lines[i]
     if (/^\s*```/.test(l)) {
@@ -105,7 +111,7 @@ export function markdown(text, headings = false) {
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i])
       out.push(`<pre>${esc(code.join('\n'))}</pre>`); i++
     } else if (/^#{1,6}\s/.test(l)) {
-      const n = l.match(/^#+/)[0].length, t = inline(l.replace(/^#+\s*/, ''))
+      const n = l.match(/^#+/)[0].length, t = span(l.replace(/^#+\s*/, ''))
       // GitHub-style ids, so #anchors in links work
       const id = l.replace(/^#+\s*/, '').toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-')
       out.push(headings ? `<h${n} id="${esc(id)}">${t}</h${n}>` : `<p class="ag-h">${t}</p>`); i++
@@ -120,24 +126,24 @@ export function markdown(text, headings = false) {
       for (; i < lines.length && (/^\s*([-*]|\d+\.)\s/.test(lines[i]) ||
           (/^\s{2,}\S/.test(lines[i]) && stack.length)); i++) {
         const m = lines[i].match(/^(\s*)([-*]|\d+\.)\s+(.*)$/)
-        if (!m) {out.push(' ' + inline(lines[i].trim())); continue}
+        if (!m) {out.push(' ' + span(lines[i].trim())); continue}
         const depth = m[1].length, tag = /\d/.test(m[2]) ? 'ol' : 'ul'
         while (stack.length && depth < stack.at(-1).depth) out.push(`</li></${stack.pop().tag}>`)
         if (!stack.length || depth > stack.at(-1).depth) {stack.push({depth, tag}); out.push(`<${tag}><li>`)}
         else out.push('</li><li>')
-        out.push(inline(m[3]))
+        out.push(span(m[3]))
       }
       while (stack.length) out.push(`</li></${stack.pop().tag}>`)
     } else if (/^>\s?/.test(l)) {
       const q = []
       for (; i < lines.length && /^>\s?/.test(lines[i]); i++) q.push(lines[i].replace(/^>\s?/, ''))
-      out.push(`<blockquote>${markdown(q.join('\n'), headings)}</blockquote>`)
+      out.push(`<blockquote>${markdown(q.join('\n'), headings, img)}</blockquote>`)
     } else if (!l.trim()) i++
     else {
       const p = []
       for (; i < lines.length && lines[i].trim() &&
           !/^(\s*```|#{1,6}\s|\s*\||\s*([-*]|\d+\.)\s|>)/.test(lines[i]); i++)
-        p.push(inline(lines[i]))
+        p.push(span(lines[i]))
       out.push(`<p>${p.join(headings ? ' ' : '<br>')}</p>`)  // docs: source line breaks are soft
     }
   }
