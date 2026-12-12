@@ -1,0 +1,693 @@
+<title>Local issues</title>
+<link rel="stylesheet" href="/_/widgets.css">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Same tokens and components as camotics-online/docs/send-to-controller.html
+   (copied, not loaded).  Layers: ext = the extension, app = the jmpdsk app
+   UI, saas = the jmpdsk server, store = the notes files, worker = the agent
+   CLI. */
+:root {
+  --bg: #f2f4f6;
+  --surface: #ffffff;
+  --sunk: #e8ecf0;
+  --ink: #151a20;
+  --muted: #56616d;
+  --rule: #d3d9e0;
+
+  /* Layers */
+  --c-saas: #2360b4;    /* JmpSaaS engine */
+  --c-app: #c45a0e;     /* CAMotics Online app */
+  --c-worker: #7044b5;  /* camotics worker */
+  --c-cbang: #2f7480;   /* cbang */
+  --c-store: #8a6a12;   /* storage */
+  --c-ext: #6f7780;     /* external services */
+  --c-sbx: #a8325a;     /* sbx sandbox */
+
+  --t-saas: color-mix(in srgb, var(--c-saas) 11%, var(--surface));
+  --t-app: color-mix(in srgb, var(--c-app) 11%, var(--surface));
+  --t-worker: color-mix(in srgb, var(--c-worker) 11%, var(--surface));
+  --t-cbang: color-mix(in srgb, var(--c-cbang) 11%, var(--surface));
+  --t-store: color-mix(in srgb, var(--c-store) 11%, var(--surface));
+  --t-ext: color-mix(in srgb, var(--c-ext) 9%, var(--surface));
+  --t-sbx: color-mix(in srgb, var(--c-sbx) 10%, var(--surface));
+
+  --ok: #1f7a4a;
+  --warn: #a86a00;
+
+  --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.125rem;
+  --step-2: 1.5rem;
+  --step-3: 2.25rem;
+  --step-4: 3.25rem;
+
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1317;
+    --surface: #171c22;
+    --sunk: #0b0e12;
+    --ink: #e3e8ed;
+    --muted: #98a3af;
+    --rule: #2a323b;
+    --c-saas: #6ea2f2;
+    --c-app: #f0964d;
+    --c-worker: #ad8bf0;
+    --c-cbang: #6fbcc6;
+    --c-store: #d4b45a;
+    --c-ext: #9aa2ab;
+    --c-sbx: #ec7fa0;
+    --ok: #5cc48a;
+    --warn: #e2b04a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1317;
+  --surface: #171c22;
+  --sunk: #0b0e12;
+  --ink: #e3e8ed;
+  --muted: #98a3af;
+  --rule: #2a323b;
+  --c-saas: #6ea2f2;
+  --c-app: #f0964d;
+  --c-worker: #ad8bf0;
+  --c-cbang: #6fbcc6;
+  --c-store: #d4b45a;
+  --c-ext: #9aa2ab;
+  --c-sbx: #ec7fa0;
+  --ok: #5cc48a;
+  --warn: #e2b04a;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--step-0)/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 10;
+  background: var(--bg);
+}
+.page { max-width: 1040px; margin: 0 auto; padding-block: 0 96px; }
+
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.1; margin: 0; }
+h1 { font-size: var(--step-4); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: var(--step-3); font-weight: 600; }
+h3 { font-size: var(--step-2); font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+code, kbd { font-family: var(--font-mono); font-size: 0.88em; }
+:not(pre) > code { background: var(--sunk); padding: 0.1em 0.35em; border-radius: 4px; }
+a { color: var(--c-saas); }
+:focus-visible { outline: 2px solid var(--c-app); outline-offset: 2px; }
+
+.eyebrow {
+  font: 600 var(--step--1)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+/* Layer filters, at the top of the contents */
+.filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+.filters .eyebrow { flex-basis: 100%; }
+
+/* Layer coloring */
+[data-l="saas"] { --lc: var(--c-saas); --lt: var(--t-saas); }
+[data-l="app"] { --lc: var(--c-app); --lt: var(--t-app); }
+[data-l="worker"] { --lc: var(--c-worker); --lt: var(--t-worker); }
+[data-l="cbang"] { --lc: var(--c-cbang); --lt: var(--t-cbang); }
+[data-l="store"] { --lc: var(--c-store); --lt: var(--t-store); }
+[data-l="ext"] { --lc: var(--c-ext); --lt: var(--t-ext); }
+[data-l="sbx"] { --lc: var(--c-sbx); --lt: var(--t-sbx); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 var(--step--1)/1 var(--font-body);
+  padding: 4px 9px 4px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--lc, var(--rule));
+  background: var(--lt, var(--surface));
+  color: var(--ink);
+  white-space: nowrap;
+}
+.chip::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--lc, var(--muted));
+}
+button.chip { cursor: pointer; }
+button.chip[aria-pressed="true"] { background: var(--lc); color: var(--surface); }
+button.chip[aria-pressed="true"]::before { background: var(--surface); }
+button.chip.all::before { display: none; }
+button.chip.all { --lc: var(--ink); --lt: var(--surface); padding-left: 9px; }
+
+/* Layer focus: dim everything that isn't in the chosen layer */
+[data-layer] { transition: opacity 0.2s; }
+.page[data-focus="saas"] [data-layer]:not([data-layer~="saas"]),
+.page[data-focus="app"] [data-layer]:not([data-layer~="app"]),
+.page[data-focus="worker"] [data-layer]:not([data-layer~="worker"]),
+.page[data-focus="cbang"] [data-layer]:not([data-layer~="cbang"]),
+.page[data-focus="store"] [data-layer]:not([data-layer~="store"]),
+.page[data-focus="ext"] [data-layer]:not([data-layer~="ext"]),
+.page[data-focus="sbx"] [data-layer]:not([data-layer~="sbx"]) { opacity: 0.16; }
+
+/* Sections */
+section { display: flex; flex-direction: column; gap: 20px; padding-top: 64px; }
+section h3, .phase { scroll-margin-top: 12px; }
+.section-head { display: flex; flex-direction: column; gap: 8px; border-top: 2px solid var(--ink); padding-top: 14px; }
+.lede { font-size: var(--step-1); color: var(--muted); max-width: 64ch; }
+
+/* Hero */
+.hero { display: flex; flex-direction: column; gap: 18px; padding-top: 48px; }
+.hero h1 span { color: var(--c-app); }
+.stack {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.repo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  background: var(--lt);
+  border: 1px solid var(--lc);
+  border-radius: 8px;
+}
+.repo .path { font: 500 var(--step--1)/1.3 var(--font-mono); color: var(--lc); }
+.repo strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; }
+.repo p { font-size: var(--step--1); color: var(--muted); }
+
+/* Tables */
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: var(--step--1); }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+th {
+  font: 600 var(--step--1)/1.2 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+td.area { font-weight: 600; white-space: nowrap; }
+td.rej { color: var(--muted); }
+td .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.decisions { min-width: 820px; }
+/* Diagrams */
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+figcaption { font-size: var(--step--1); color: var(--muted); max-width: 80ch; }
+.diagram {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow-x: auto;
+  padding: 12px;
+}
+.diagram svg { display: block; width: 100%; height: auto; min-width: 760px; }
+
+.frame { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.frame.dash { stroke-dasharray: 6 5; }
+.frame-label { font: 600 12px var(--font-display); letter-spacing: 0.1em; fill: var(--muted); }
+.node rect { fill: var(--lt); stroke: var(--lc); stroke-width: 1.5; }
+.node .nt { font: 600 13px var(--font-body); fill: var(--ink); }
+.node .ns { font: 400 10.5px var(--font-mono); fill: var(--muted); }
+.node.post rect { stroke-dasharray: 5 4; }
+.node { cursor: pointer; }
+.node:hover rect, .node:focus-visible rect { stroke-width: 2.5; }
+.node.sel rect { stroke-width: 3; }
+.node:focus { outline: none; }
+.edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.edge.dash { stroke-dasharray: 5 4; }
+.ah { fill: var(--muted); }
+.ah-hot { fill: var(--c-app); }
+.elabel {
+  font: 400 11px var(--font-mono);
+  fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.hint { font-size: var(--step--1); color: var(--muted); }
+/* Two-column helpers */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel h3 { font-size: var(--step-1); text-transform: uppercase; letter-spacing: 0.06em; }
+ul.tight { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: 4px; }
+ul.tight li { max-width: 68ch; }
+pre.code {
+  margin: 0;
+  background: var(--sunk);
+  border-radius: 8px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font: 400 12.5px/1.6 var(--font-mono);
+}
+.code .k { color: var(--c-saas); }
+.code .s { color: var(--c-app); }
+.code .c { color: var(--muted); }
+.code .n { color: var(--c-worker); }
+/* Milestones */
+.progress { display: flex; flex-direction: column; gap: 8px; }
+.pbar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--sunk); }
+.pbar i { display: block; height: 100%; }
+.pbar .d { background: var(--ok); }
+.pbar .w { background: var(--warn); }
+.ms-list { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--rule); }
+.phase {
+  font: 600 var(--step--1)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  padding: 18px 0 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.ms {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  gap: 6px 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+  align-items: start;
+}
+.ms .id { font: 700 var(--step-2)/1 var(--font-display); color: var(--muted); }
+.ms .body { display: flex; flex-direction: column; gap: 6px; }
+.ms .body strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; }
+.ms .body p { font-size: var(--step--1); color: var(--muted); }
+.ms .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.status {
+  font: 600 11px/1 var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+span.status { cursor: default; }
+.status[data-s="doing"] { border-color: var(--warn); color: var(--warn); }
+.status[data-s="done"] { border-color: var(--ok); background: var(--ok); color: var(--surface); }
+.ms[data-s="done"] .id { color: var(--ok); }
+
+/* Tracks */
+.tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.track { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: var(--lt); border: 1px solid var(--lc); border-radius: 8px; }
+.track .tk { font: 700 var(--step-2)/1 var(--font-display); color: var(--lc); min-width: 1.2em; }
+.track div { display: flex; flex-direction: column; gap: 3px; }
+.track strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; }
+.track code { font-size: 12px; color: var(--muted); background: none; padding: 0; }
+.track p { font-size: var(--step--1); color: var(--muted); }
+[data-l="int"] { --lc: var(--ink); --lt: var(--sunk); }
+.lane-label { font: 600 12px var(--font-display); letter-spacing: 0.06em; fill: var(--muted); text-transform: uppercase; }
+.lane-box { cursor: pointer; }
+.lane-box rect { fill: var(--lt); stroke: var(--lc); stroke-width: 1.5; }
+.lane-box.c0 rect { fill: var(--sunk); stroke: var(--ink); }
+.lane-box.opt rect { stroke-dasharray: 4 3; }
+.lane-box .bid { font: 600 12px var(--font-mono); fill: var(--ink); }
+.lane-box .bname { font: 400 9.5px var(--font-mono); fill: var(--muted); }
+.lane-box:hover rect, .lane-box:focus-visible rect { stroke-width: 2.5; }
+.lane-box:focus { outline: none; }
+.lane-box[data-s="doing"] rect { stroke: var(--warn); stroke-width: 2.5; }
+.lane-box[data-s="done"] rect { fill: var(--ok); stroke: var(--ok); }
+.lane-box[data-s="done"] text { fill: var(--surface); }
+.needs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font: 500 11px/1 var(--font-mono); }
+.needs span { color: var(--muted); margin-right: 2px; }
+.needs a { padding: 3px 6px; border-radius: 4px; background: var(--sunk); color: var(--ink); text-decoration: none; }
+.needs a:hover { background: var(--rule); }
+.ms { scroll-margin-top: 24px; }
+.ms.flash { box-shadow: inset 4px 0 0 var(--c-app); }
+
+.qs { display: flex; flex-direction: column; border-top: 1px solid var(--rule); }
+.q { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.q strong { font-weight: 600; }
+.q p { font-size: var(--step--1); color: var(--muted); grid-column: 1; }
+.q .when { font: 500 var(--step--1)/1.4 var(--font-mono); color: var(--muted); grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+
+@media (max-width: 560px) {
+  h1 { font-size: var(--step-3); }
+  h2 { font-size: var(--step-2); }
+  .ms { grid-template-columns: 40px 1fr; }
+  .ms .status { grid-column: 2; justify-self: start; }
+  .q { grid-template-columns: 1fr; }
+  .q .when { grid-row: auto; grid-column: 1; align-items: flex-start; flex-direction: row; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* Added for the CAM design page */
+.backlink { font-size: var(--step--1); color: var(--muted); overflow-wrap: anywhere; }
+.backlink b { font-weight: 600; color: var(--ink); }
+.wide { min-width: 720px; }
+.mid { min-width: 560px; }
+pre.mock { line-height: 1.22; font-family: "DejaVu Sans Mono", Menlo, Consolas, var(--font-mono); }
+ol.tight { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 6px; }
+ol.tight li, .prose li { max-width: 68ch; }
+.prose { display: flex; flex-direction: column; gap: 12px; }
+.prose ul, .prose ol { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.prose h4, .panel h4 { margin: 0; font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; }
+td code { overflow-wrap: anywhere; }
+.ms .body p b { color: var(--ink); font-weight: 600; }
+.lifeline { stroke: var(--rule); stroke-width: 1.5; stroke-dasharray: 3 4; }
+/* Added for the sim-nodes page */
+.seq .msg { font: 400 11px var(--font-mono); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.seq .head rect { fill: var(--lt); stroke: var(--lc); stroke-width: 1.5; }
+.seq .head text { font: 600 13px var(--font-body); fill: var(--ink); }
+.seq .self rect { fill: var(--sunk); stroke: var(--rule); }
+.seq .self text { font: 400 11px var(--font-mono); fill: var(--muted); }
+.edge.hot { stroke: var(--c-app); }
+.edge.node-c { stroke: var(--c-worker); }
+.edge.store-c { stroke: var(--c-store); }
+.edge.ext-c { stroke: var(--c-ext); }
+.rec { border-left: 4px solid var(--c-app); background: var(--surface); padding: 14px 18px; border-radius: 0 8px 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.rec strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; text-transform: uppercase; }
+td.num { text-align: right; white-space: nowrap; font-family: var(--font-mono); }
+tr.total td { font-weight: 600; border-top: 2px solid var(--ink); }
+/* Added for the send-to-controller page: the controller layer, and mock UI */
+:root { --c-ctrl: #a8325a; --t-ctrl: color-mix(in srgb, var(--c-ctrl) 10%, var(--surface)); --err: #b3261e; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --c-ctrl: #ec7fa0; --err: #f2867e; }
+}
+:root[data-theme="dark"] { --c-ctrl: #ec7fa0; --err: #f2867e; }
+[data-l="ctrl"] { --lc: var(--c-ctrl); --lt: var(--t-ctrl); }
+.page[data-focus="ctrl"] [data-layer]:not([data-layer~="ctrl"]) { opacity: 0.16; }
+.edge.ctrl-c { stroke: var(--c-ctrl); }
+.edge.app-c { stroke: var(--c-app); }
+.edge.no { stroke: var(--err); stroke-dasharray: 4 4; }
+.elabel.no { fill: var(--err); }
+.verdict { font-weight: 600; }
+.verdict.yes { color: var(--ok); }
+.verdict.part { color: var(--warn); }
+.verdict.no { color: var(--err); }
+/* Mock UI */
+.mocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.ui {
+  background: var(--surface);
+  border: 1px solid var(--lc, var(--rule));
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.08);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--step--1);
+  overflow: hidden;
+}
+.ui .bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; background: var(--lt, var(--sunk)); border-bottom: 1px solid var(--rule); }
+.ui .bar b { font: 600 var(--step-0)/1.2 var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; }
+.ui .bar span { color: var(--muted); font-family: var(--font-mono); font-size: 11px; }
+.ui .in { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.ui .fld { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; align-items: baseline; }
+.ui .fld > span:first-child { color: var(--muted); }
+.ui .box { border: 1px solid var(--rule); border-radius: 6px; padding: 6px 9px; background: var(--bg); font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.ui .btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 4px; }
+.ui .btn { border: 1px solid var(--rule); border-radius: 6px; padding: 6px 12px; background: var(--surface); color: var(--ink); font: 500 var(--step--1)/1.2 var(--font-body); }
+.ui .btn.pri { background: var(--c-app); border-color: var(--c-app); color: var(--surface); }
+.ui .btn.ctl { background: var(--c-ctrl); border-color: var(--c-ctrl); color: var(--surface); }
+.ui .btn.dim { opacity: 0.5; }
+.ui .code { font: 700 2rem/1 var(--font-mono); letter-spacing: 0.12em; text-align: center; padding: 10px 0 4px; }
+.ui .qr { width: 84px; height: 84px; margin: 0 auto; background:
+  repeating-linear-gradient(90deg, var(--ink) 0 6px, transparent 6px 12px),
+  repeating-linear-gradient(0deg, var(--ink) 0 6px, transparent 6px 9px);
+  opacity: 0.75; border: 6px solid var(--surface); outline: 1px solid var(--rule); }
+.ui ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.ui li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: baseline; }
+.mk { font: 700 12px/1 var(--font-mono); text-align: center; }
+.mk.ok { color: var(--ok); }
+.mk.warn { color: var(--warn); }
+.mk.err { color: var(--err); }
+.mk.info { color: var(--muted); }
+.ui .chk { display: flex; gap: 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--err); border-radius: 6px; }
+.ui .chk i { width: 12px; height: 12px; border: 1.5px solid var(--ink); border-radius: 2px; flex: none; }
+.ui table td, .ui table th { padding: 6px 8px; }
+.badge { display: inline-block; font: 600 10.5px/1 var(--font-body); letter-spacing: 0.04em; padding: 4px 7px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.badge.ok { color: var(--ok); }
+.badge.warn { color: var(--warn); }
+.badge.err { color: var(--err); }
+.badge.info { color: var(--muted); }
+.who { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.inv { border: 2px solid var(--c-ctrl); border-radius: 10px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; background: var(--t-ctrl); }
+.inv strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<nav data-toc></nav>
+
+<div class="page" id="page">
+
+<header class="hero">
+  <span class="eyebrow">Design · December 2026 · jmpdsk</span>
+  <h1>Local <span>issues</span></h1>
+</header>
+
+<section id="status">
+  <h2>Status</h2>
+  <div class="owner-summary">
+    <p><b>State:</b> design for review. No code yet.</p>
+    <p><b>What it is:</b> one place for everything to do: plan items, decisions, notes on pages and UI gaps. Each issue has a thread, history and dependencies.</p>
+    <p><b>Charts:</b> progress.json becomes generated from the issues, so every doc's charts update live as agents work.</p>
+    <p><b>Next:</b> the store and API (IS1), after your review.</p>
+  </div>
+</section>
+
+<section id="milestones">
+  <h2>Milestones</h2>
+  <div data-progress-chart="issues"></div>
+</section>
+
+<section id="decisions">
+  <h2>Decisions</h2>
+  <div data-decisions="/jmpdsk/docs/issues.html"></div>
+</section>
+
+<hr class="agent-divider">
+
+<!-- ===================================================== Design -->
+<section id="design">
+  <div class="section-head"><span class="eyebrow">For agents</span><h2>Design</h2></div>
+  <p class="lede">A light, local issue tracker in the spirit of GitHub issues, and the workspace's only record of what is to be done. The owner and agents both work in it. It replaces the hand-edited <code>progress.json</code> (items and decisions), the notes files (<a href="notes.html">notes.html</a>) and <code>camotics-online/docs/ui-gaps.md</code>. Precedent: git-bug (history as events), Fossil tickets.</p>
+
+  <div class="stack">
+    <div class="repo" data-l="store"><span class="path">.jmpdsk/&lt;workspace&gt;/issues.db</span><strong>Store</strong>
+      <p>SQLite beside the workspace file, e.g. <code>~/projects/.jmpdsk/jmpdsk/</code>, WAL mode. Screenshots in <code>shots/</code> beside it. Not in git.</p></div>
+    <div class="repo" data-l="saas"><span class="path">jmpdsk/jmpdsk/issues.py</span><strong>API</strong>
+      <p>The only writer. <code>/_issues</code>, token auth. Builds <code>/_/progress.json</code>.</p></div>
+    <div class="repo" data-l="worker"><span class="path">jmpdsk issue …</span><strong>CLI</strong>
+      <p>Agents and the owner: list, show, new, comment, set, ask.</p></div>
+    <div class="repo" data-l="app"><span class="path">jmpdsk/app</span><strong>App</strong>
+      <p>An Issues icon in the rail: the project tree and issues in the left panel; an issue in a tab with its thread and questions.</p></div>
+    <div class="repo" data-l="ext"><span class="path">jmpdsk/extension</span><strong>Extension</strong>
+      <p>Creates issues with an anchor and a screenshot. Pins show the page's open issues.</p></div>
+  </div>
+
+  <h3>Projects</h3>
+  <ul>
+    <li><b>Tree:</b> each project has a parent. The top level is a repo folder of the workspace (<code>camotics-online</code>, <code>jmpsaas</code>, <code>jmpdsk</code>). Below it, any depth: <code>camotics-online › plan › p1</code>.</li>
+    <li><b>Fields:</b> key (today's project id, e.g. <code>plan-p1</code>), title, description, parent, doc, state (<code>paused</code>, <code>stopped</code>, <code>report</code>, <code>idea</code>, or computed), next, chart (<code>groups</code>, <code>lanes</code>, <code>columns</code>).</li>
+    <li><b>Prefix:</b> a top-level project has a short prefix for its issue references: <code>CO</code> (camotics-online), <code>JS</code> (jmpsaas), <code>JD</code> (jmpdsk).</li>
+    <li><b>Sites:</b> a top-level project lists its sites (<code>camotics.org</code> …), for the extension. This replaces the workspace's <code>notes</code> map.</li>
+  </ul>
+
+  <h3>Issues</h3>
+  <ul>
+    <li><b>Ids:</b> a number per repo, written with the repo's prefix: <code>CO-12</code>. GitHub does not auto-link this form, so it is safe in commits; a bare <code>#12</code> keeps meaning a GitHub issue. Plan items also keep an optional key unique in their project (<code>P0.1</code>, <code>IS1</code>); docs' detail cards keep <code>data-item="&lt;key&gt;"</code>.</li>
+    <li><b>Fields:</b> project, parent issue, title, text, priority, size, labels (per-repo, with color and description, like GitHub's), state, resolution, anchor, refs, chart placement (<code>lane</code>, <code>col</code>, <code>label</code>, <code>span</code>, <code>opt</code>), author, created, updated.</li>
+    <li><b>Type:</b> task (a plan item), decision, bug, usability, documentation, feature, visual, text.</li>
+    <li><b>State:</b> <code>open</code> or <code>closed</code>, as on GitHub, closed as <code>completed</code>, <code>not planned</code> or <code>duplicate</code>. Only the owner closes and reopens.</li>
+    <li><b>Work:</b> not a state. An agent records it in the thread: <code>work</code> (working on it, with its session) and <code>review</code> (ready for review). The work status is derived, never stored: <code>todo</code> (open, no work), <code>doing</code> (the last is <code>work</code>, or a reopen after work), <code>review</code> (the last is <code>review</code>), <code>done</code> (closed completed), <code>dropped</code> (closed otherwise). The owner confirms a review by closing as completed.</li>
+    <li><b>Children:</b> an issue with child issues is closed when they all are, and takes its work status from theirs, as today's <code>parts</code>. A child's <code>lane</code> names its track.</li>
+    <li><b>Dependencies:</b> "depends on" links between issues. They draw the chart's arrows. An issue whose dependency is not closed shows as blocked.</li>
+    <li><b>Refs:</b> docs (<code>/camotics-online/docs/cam-design.html#cam-r3</code>), artifacts (<code>artifact:&lt;id&gt;</code>), commits (<code>repo@sha</code>), other issues (<code>CO-12</code>). Shown as links.</li>
+    <li><b>Anchor:</b> the extension's element record, optional, with its screenshots.</li>
+  </ul>
+
+  <h3>Thread and history</h3>
+  <p>Every change is an event: created, comment, edit (field, old, new), state, work, review, dependency, ref, question, answer. Each has a time and an author: <code>owner</code> from the app and the extension, an agent's session name from the CLI. The issue's tab shows the events in time order. Nothing is deleted: a delete is a close as not planned.</p>
+
+  <h3>Questions in issues</h3>
+  <ul>
+    <li>An agent asks with <code>jmpdsk issue ask CO-12 &lt;json&gt;</code>: the same input as AskUserQuestion (<code>{questions: [{question, header, options, multiSelect}]}</code>). It adds a <code>question</code> event.</li>
+    <li>The issue tab shows it with the app's Questions dialog (<code>app/src/components/Questions.vue</code>). The owner's answers and notes become an <code>answer</code> event.</li>
+    <li><code>--wait</code> blocks until answered and prints the answers. Without it, the agent reads them later with <code>show</code>.</li>
+    <li>Open questions count on the Issues icon, as approvals do on Agents.</li>
+  </ul>
+
+  <h3>Decisions</h3>
+  <p>A decision is an issue with the label <code>decision</code>: the question, context, options and recommendation, kept as a question event. Answering it closes the issue as <code>completed</code> with the choice and what was rejected. <code>when</code> becomes a dependency of the item it blocks. A decision refers to its doc, so the decisions widget finds it.</p>
+
+  <h3>Progress charts</h3>
+  <ul>
+    <li>The server builds <code>/_/progress.json</code> from the store, in today's shape: projects with their items (issues with a key), <code>edges</code> from dependencies, <code>parts</code> from children, and <code>decisions</code> by doc. The widgets and docs do not change.</li>
+    <li>States map from the work status: todo → todo, doing → doing, review → done (marked unconfirmed), done → done, dropped → dropped.</li>
+    <li>Any change sends the file's reload on <code>/_events</code>, so open charts update live.</li>
+    <li>The current <code>progress.json</code> is imported once. Then <code>/_/progress.json</code> is always the generated file, and nobody edits it. The guide changes from "edit progress.json" to <code>jmpdsk issue set</code>.</li>
+  </ul>
+
+  <h3>Schema</h3>
+<pre class="code">projects(id INTEGER PRIMARY KEY, key UNIQUE, parent, prefix, title, body, doc, state, next, chart JSON,
+         sites JSON)
+issues(id INTEGER PRIMARY KEY, repo, n, project, key, parent, title, body, priority, size,
+       labels JSON, state, resolution, anchor JSON, chart JSON, author, created, updated,
+       UNIQUE(repo, n), UNIQUE(project, key))      -- n: next per repo
+deps(issue, depends_on)
+refs(issue, ref)
+events(id INTEGER PRIMARY KEY, issue, at, author, kind, data JSON)
+shots(issue, name, created)                 -- files in shots/&lt;issue&gt;-&lt;n&gt;.png
+search USING fts5(title, body, comments)    -- rowid = issue id</pre>
+  <p>Each change is one transaction: the rows, the event and the search row. <code>PRAGMA user_version</code> holds the schema version.</p>
+
+  <h3>API contract</h3>
+  <p>Fixed for the parallel build. Token auth as the rest. Errors: <code>{error}</code> with 400 or 404. Times are ISO 8601 UTC.</p>
+<pre class="code">Issue  {ref: "CO-12", repo: "camotics-online", n: 12, project: "cam", key: "R3"|null,
+        parent: "CO-3"|null, title, body, priority: high|normal|low, size: S|M|L|"",
+        labels: [], state: open|closed, resolution: completed|not planned|duplicate|null, status: todo|doing|review|done|dropped,
+        anchor: {...}|null, chart: {lane, col, label, span, opt}|null,
+        depends: ["CO-3"], refs: ["/doc/path.html#card", "artifact:&lt;id&gt;", "repo@sha", "JD-4"],
+        blocked: bool, children: ["CO-13"], comments: n, questions: n (open ones),
+        shots: [{name, url}], author, created, updated}
+Event  {id, at, author, kind, data}
+        created {} · comment {text} · edit {field, old, new} · state {old, new, resolution} · work {session} · review {}
+        depends {add|remove: ref} · ref {add|remove: ref}
+        question {questions: [...AskUserQuestion's]} · answer {question: &lt;event id&gt;, answers, notes} · withdrawn {question: &lt;event id&gt;}
+Project {key, parent: key|null, title, body, doc, state, next, chart, prefix (repos only),
+         sites (repos only), counts: {open, closed}}</pre>
+  <ul>
+    <li><code>GET /_issues?project=&amp;state=&amp;label=&amp;repo=&amp;q=&amp;site=&amp;page=</code> → <code>{issues}</code>. <code>label</code> repeats; all must match. Labels: <code>GET /_issues/labels?repo=</code>, <code>PUT</code> and <code>DELETE /_issues/labels/&lt;repo&gt;/&lt;name&gt;</code>. <code>state</code> is a comma list; default <code>open</code>; <code>all</code> for every one. <code>project</code> includes subprojects. <code>q</code> is an FTS5 query (the <code>#</code> search sends <code>word*</code>). <code>site</code> picks the repo whose <code>sites</code> list it; with <code>page</code> (a path), only issues whose anchor's page has that path.</li>
+    <li><code>GET /_issues/&lt;ref&gt;</code> → the issue plus <code>events</code> (oldest first).</li>
+    <li><code>POST /_issues</code> <code>{issue}</code> → the issue. <code>project</code> is a project key, or <code>site</code> instead (its repo). Title required. The server sets <code>ref</code>, <code>n</code>, author, times.</li>
+    <li><code>PATCH /_issues/&lt;ref&gt;</code> <code>{fields}</code> → the issue. Any of title, body, priority, size, labels, state, resolution, anchor, chart, key, parent, project, depends, refs. One event per changed field. <code>state: "closed"</code> needs a resolution; reopening clears it.</li>
+    <li><code>POST /_issues/&lt;ref&gt;/comments</code> <code>{text}</code>, <code>/questions</code> <code>{questions}</code>, <code>/answers</code> <code>{question, answers, notes}</code>, <code>/withdrawals</code> <code>{question}</code> (the owner removes a question; it stays in the thread, no longer open) → the event.</li>
+    <li><code>PUT /_issues/&lt;ref&gt;/shots/&lt;name&gt;.png</code> (<code>image/png</code>) → <code>{name, url}</code>. <code>GET</code> the url serves it.</li>
+    <li><code>GET /_issues/projects</code> → <code>{projects}</code>, flat, parents first. <code>POST /_issues/projects</code> <code>{project}</code>; <code>PATCH /_issues/projects/&lt;key&gt;</code> <code>{fields}</code>.</li>
+    <li><b>Author:</b> the CLI sends <code>X-Jmpdsk-Session: &lt;session id&gt;</code>; the server names it by the session's description, else its id. Without the header: <code>owner</code>.</li>
+    <li><b>Live:</b> each change sends <code>issues</code> on <code>/_events</code> with <code>{ref}</code> or <code>{project}</code>.</li>
+    <li><b>Repos:</b> the workspace file's <code>repos</code> key lists the repos: <code>{"camotics-online": {"prefix": "CO", "sites": ["camotics.org", …]}, …}</code>; every repo has issues, the prefix defaults to the name's initials. Repos are top-level projects; subprojects live in the store.</li>
+  </ul>
+
+  <h3>CLI</h3>
+<pre class="code">jmpdsk issue list [project] [--all] [--label L]...             # one line each, blocked marked
+jmpdsk issue search "&lt;fts query&gt;"
+jmpdsk issue show CO-12 | P0.1@ai                                # fields, refs, screenshots, thread
+jmpdsk issue new "title" --project P [--label L] [--key K] [--depends CO-3] [--ref R] [--body -]
+jmpdsk issue comment CO-12 "text"
+jmpdsk issue work CO-12
+jmpdsk issue review CO-12
+jmpdsk issue set CO-12 [--priority P] [--label L] [--depends N] [--ref R]
+jmpdsk issue ask CO-12 '{"questions": [...]}' [--wait]</pre>
+  <p>AGENTS.md: take an issue with <code>work</code>; comment on what you did; run <code>review</code>; ask in the issue rather than in chat when the owner is away; never close.</p>
+
+  <h3>In the jmpdsk app</h3>
+  <ul>
+    <li><b>Rail:</b> a third icon, Issues, beside Agents and Docs (<code>app/src/components/SidePanel.vue</code>), with a count of open questions and issues in review waiting for the owner.</li>
+    <li><b>Issues pane:</b> a brief overview: one row per repo with its open count and a waiting badge, opening the repo's list; "Waiting on me" (issues in review to confirm, open questions, open decisions).</li>
+    <li><b>Issue list:</b> a tab per repo (<code>issues:&lt;repo&gt;</code>), like GitHub's issues page: search, Open/Closed counts, search tags like GitHub's (<code>is:</code>, <code>label:</code>, <code>project:</code>, <code>priority:</code>, <code>author:</code>, <code>sort:</code>) that the filter dropdowns edit, sort, one issue per row with its state dot, labels, ref, author, project, comment, question and blocked marks.</li>
+    <li><b>Issue tab:</b> opens like a doc or an agent (<code>openItem</code>). Fields editable in place, dependencies and refs as links, images as thread lines, and the thread with a comment box. Questions render with the Questions dialog. Buttons: Close with a reason menu (completed, not planned, duplicate), Reopen. The owner's comment on an issue in review sends it back to in progress.</li>
+    <li><b>Live:</b> an <code>issues</code> event on <code>/_events</code> updates the pane and open tabs.</li>
+  </ul>
+
+  <h3>References in chat</h3>
+  <ul>
+    <li><b>Search:</b> typing <code>#</code> in the app's prompt box (<code>app/src/components/PromptInput.vue</code>) opens an issue search: full text, the session's repo first. Picking one inserts its reference, <code>CO-12</code>.</li>
+    <li><b>Links:</b> references in the owner's messages and agents' replies (<code>Transcript.vue</code>), and in issue threads, render as links that open the issue tab. Only prefixes of the workspace's repos match.</li>
+    <li><b>Agents:</b> the guide tells them to write <code>CO-12</code>, also in commit messages, and never a bare <code>#12</code> for a local issue.</li>
+  </ul>
+
+  <h3>Extension</h3>
+  <p>The note dialog becomes a small issue form: text, label, priority, in the site's project. An existing issue shows its last events and a comment box. Pins show the page's open issues. Messages to the background: <code>list</code>, <code>get</code>, <code>new</code>, <code>patch</code>, <code>comment</code>, <code>shot</code>.</p>
+
+  <h3>Imports</h3>
+  <ul>
+    <li><b>progress.json:</b> each project becomes a project under its repo (from its doc's path), each item an issue with its key, state, date and note (as the first comment), parts as children, edges as dependencies. Decisions become decision issues.</li>
+    <li><b>Notes:</b> each note becomes an issue in its site's project, its PNG a screenshot. Then <code>/_notes</code> and the notes CLI go.</li>
+    <li><b>UI gaps:</b> each item becomes an issue under its area's project: size, area label, pick (build → open, later → label <code>later</code>, drop → closed not planned), recommend as the first comment, feedback as an owner comment. The file becomes a pointer to the Issues pane.</li>
+  </ul>
+  <p>Later, not now: promoting an issue to GitHub.</p>
+</section>
+
+<!-- ===================================================== Milestone details -->
+<section id="details">
+  <div class="section-head"><span class="eyebrow">Build order</span><h2>Milestone details</h2></div>
+  <div class="ms-list">
+    <div class="ms" data-item="IS1" id="IS1" data-layer="saas store"><span class="id">IS1</span>
+      <div class="body"><strong>Store and API</strong>
+        <p><code>issues.py</code>: schema, projects, issues, events, dependencies, refs, questions, search, the routes. API.md.</p>
+        <p><b>Done when:</b> one fast test builds a project tree; creates, edits, comments on, sets done, closes and reopens an issue; asks and answers a question; the history has every step; a search finds a comment's word; a blocked issue shows blocked.</p></div></div>
+    <div class="ms" data-item="IS2" id="IS2" data-layer="worker"><span class="id">IS2</span>
+      <div class="body"><strong>CLI and agent guide</strong>
+        <p><code>jmpdsk issue …</code> including <code>ask --wait</code>; the AGENTS.md section. <b>Depends on:</b> IS1.</p>
+        <p><b>Done when:</b> an agent told "work on the open issues of jmpdsk" takes one, asks a question, gets the answer and sets it done.</p></div></div>
+    <div class="ms" data-item="IS3" id="IS3" data-layer="saas store"><span class="id">IS3</span>
+      <div class="body"><strong>Progress from issues</strong>
+        <p>Import <code>progress.json</code>; build <code>/_/progress.json</code> from the store; live reload. <b>Depends on:</b> IS1.</p>
+        <p><b>Done when:</b> every doc's charts and decisions show as before the import (compared page by page); a <code>set --state done</code> updates an open chart without a reload.</p></div></div>
+    <div class="ms" data-item="IS4" id="IS4" data-layer="app"><span class="id">IS4</span>
+      <div class="body"><strong>App: Issues pane and tab</strong>
+        <p>Rail icon, project tree, list, issue tab, questions, confirm and reopen; <code>#</code> search in the prompt box and reference links in transcripts. <b>Depends on:</b> IS1.</p>
+        <p><b>Done when:</b> the owner finds an issue by search, answers an agent's question, confirms a done issue, and reopens it; types <code>#</code> in a chat and inserts <code>CO-12</code>, which links to the issue; changes from the CLI show without a reload.</p></div></div>
+    <div class="ms" data-item="IS5" id="IS5" data-layer="ext"><span class="id">IS5</span>
+      <div class="body"><strong>Extension on issues</strong>
+        <p>New messages, the issue form with its thread, pins from issues. <b>Depends on:</b> IS1.</p>
+        <p><b>Done when:</b> on camotics.org the owner adds an issue, sees an agent's comment in the dialog, and confirms it; the pin goes.</p></div></div>
+    <div class="ms" data-item="IS6" id="IS6" data-layer="worker store"><span class="id">IS6</span>
+      <div class="body"><strong>Import notes and UI gaps</strong>
+        <p>Remove <code>/_notes</code>; <code>ui-gaps.md</code> becomes a pointer. <b>Depends on:</b> IS1, IS5.</p>
+        <p><b>Done when:</b> every note and UI gaps item is an issue with its fields, screenshots and feedback; nothing reads the old files.</p></div></div>
+  </div>
+</section>
+
+<!-- ===================================================== Risks -->
+<section id="risks">
+  <div class="section-head"><span class="eyebrow">What can go wrong</span><h2>Risks</h2></div>
+  <div class="scroll"><table class="mid">
+    <thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td><b>The database is lost</b>; it is not in git.</td><td>A daily copy with SQLite's backup API, beside it. An export command later if needed.</td></tr>
+      <tr><td><b>The import changes a chart</b>, e.g. a lost edge or part.</td><td>IS3 compares every doc's rendered charts and decisions before and after. The old file stays until then.</td></tr>
+      <tr><td><b>Agents flood the tracker</b> with issues and questions.</td><td>The guide: comment on existing issues; open new ones only when asked; one question event at a time.</td></tr>
+      <tr><td><b>Two writers</b>: the server and someone opening the file directly.</td><td>Only the server writes. The CLI uses the API.</td></tr>
+    </tbody></table></div>
+</section>
+
+<!-- ===================================================== References -->
+<section id="references">
+  <div class="section-head"><span class="eyebrow">Reading</span><h2>References</h2></div>
+  <ul>
+    <li><a href="notes.html">Notes on any page</a>: the extension, anchors and screenshots.</li>
+    <li><code>camotics-online/docs/progress.json</code>, <code>ui-gaps.md</code>: what is imported.</li>
+    <li><code>jmpdsk/app/src/components/Questions.vue</code>: the questions dialog.</li>
+    <li>git-bug: issues as events. SQLite FTS5.</li>
+  </ul>
+</section>
+
+</div>
+<script src="/_/widgets.js"></script>
+</body>

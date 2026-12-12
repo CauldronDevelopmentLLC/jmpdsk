@@ -101,6 +101,9 @@ hr.agent-divider::after {
 .lane-box[data-s="done"] rect { fill: var(--w-ok); stroke: var(--w-ok); }
 .lane-box[data-s="done"] text { fill: var(--w-surface); }
 .lane-box[data-s="dropped"] { opacity: .4; }
+.lane-box[data-s="review"] rect { fill: color-mix(in srgb, var(--w-worker) 20%, var(--w-surface));
+  stroke: var(--w-worker); stroke-width: 2.5; }
+.lane-box[data-s="blocked"] rect { stroke: var(--w-sbx); stroke-dasharray: 4 3; }
 
 /* Decisions */
 .dc-h { font-size: 1rem; margin: 1rem 0 .5rem; }

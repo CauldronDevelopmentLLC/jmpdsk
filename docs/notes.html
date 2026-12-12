@@ -1,0 +1,662 @@
+<title>Notes on any page</title>
+<link rel="stylesheet" href="/_/widgets.css">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Same tokens and components as camotics-online/docs/send-to-controller.html
+   (copied, not loaded).  Layers: ext = the browser extension, app = the page
+   UI, saas = the jmpdsk server, store = the notes files, worker = the agent
+   CLI. */
+:root {
+  --bg: #f2f4f6;
+  --surface: #ffffff;
+  --sunk: #e8ecf0;
+  --ink: #151a20;
+  --muted: #56616d;
+  --rule: #d3d9e0;
+
+  /* Layers */
+  --c-saas: #2360b4;    /* JmpSaaS engine */
+  --c-app: #c45a0e;     /* CAMotics Online app */
+  --c-worker: #7044b5;  /* camotics worker */
+  --c-cbang: #2f7480;   /* cbang */
+  --c-store: #8a6a12;   /* storage */
+  --c-ext: #6f7780;     /* external services */
+  --c-sbx: #a8325a;     /* sbx sandbox */
+
+  --t-saas: color-mix(in srgb, var(--c-saas) 11%, var(--surface));
+  --t-app: color-mix(in srgb, var(--c-app) 11%, var(--surface));
+  --t-worker: color-mix(in srgb, var(--c-worker) 11%, var(--surface));
+  --t-cbang: color-mix(in srgb, var(--c-cbang) 11%, var(--surface));
+  --t-store: color-mix(in srgb, var(--c-store) 11%, var(--surface));
+  --t-ext: color-mix(in srgb, var(--c-ext) 9%, var(--surface));
+  --t-sbx: color-mix(in srgb, var(--c-sbx) 10%, var(--surface));
+
+  --ok: #1f7a4a;
+  --warn: #a86a00;
+
+  --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.125rem;
+  --step-2: 1.5rem;
+  --step-3: 2.25rem;
+  --step-4: 3.25rem;
+
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1317;
+    --surface: #171c22;
+    --sunk: #0b0e12;
+    --ink: #e3e8ed;
+    --muted: #98a3af;
+    --rule: #2a323b;
+    --c-saas: #6ea2f2;
+    --c-app: #f0964d;
+    --c-worker: #ad8bf0;
+    --c-cbang: #6fbcc6;
+    --c-store: #d4b45a;
+    --c-ext: #9aa2ab;
+    --c-sbx: #ec7fa0;
+    --ok: #5cc48a;
+    --warn: #e2b04a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1317;
+  --surface: #171c22;
+  --sunk: #0b0e12;
+  --ink: #e3e8ed;
+  --muted: #98a3af;
+  --rule: #2a323b;
+  --c-saas: #6ea2f2;
+  --c-app: #f0964d;
+  --c-worker: #ad8bf0;
+  --c-cbang: #6fbcc6;
+  --c-store: #d4b45a;
+  --c-ext: #9aa2ab;
+  --c-sbx: #ec7fa0;
+  --ok: #5cc48a;
+  --warn: #e2b04a;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--step-0)/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 10;
+  background: var(--bg);
+}
+.page { max-width: 1040px; margin: 0 auto; padding-block: 0 96px; }
+
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.1; margin: 0; }
+h1 { font-size: var(--step-4); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: var(--step-3); font-weight: 600; }
+h3 { font-size: var(--step-2); font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+code, kbd { font-family: var(--font-mono); font-size: 0.88em; }
+:not(pre) > code { background: var(--sunk); padding: 0.1em 0.35em; border-radius: 4px; }
+a { color: var(--c-saas); }
+:focus-visible { outline: 2px solid var(--c-app); outline-offset: 2px; }
+
+.eyebrow {
+  font: 600 var(--step--1)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+/* Layer filters, at the top of the contents */
+.filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+.filters .eyebrow { flex-basis: 100%; }
+
+/* Layer coloring */
+[data-l="saas"] { --lc: var(--c-saas); --lt: var(--t-saas); }
+[data-l="app"] { --lc: var(--c-app); --lt: var(--t-app); }
+[data-l="worker"] { --lc: var(--c-worker); --lt: var(--t-worker); }
+[data-l="cbang"] { --lc: var(--c-cbang); --lt: var(--t-cbang); }
+[data-l="store"] { --lc: var(--c-store); --lt: var(--t-store); }
+[data-l="ext"] { --lc: var(--c-ext); --lt: var(--t-ext); }
+[data-l="sbx"] { --lc: var(--c-sbx); --lt: var(--t-sbx); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 var(--step--1)/1 var(--font-body);
+  padding: 4px 9px 4px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--lc, var(--rule));
+  background: var(--lt, var(--surface));
+  color: var(--ink);
+  white-space: nowrap;
+}
+.chip::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--lc, var(--muted));
+}
+button.chip { cursor: pointer; }
+button.chip[aria-pressed="true"] { background: var(--lc); color: var(--surface); }
+button.chip[aria-pressed="true"]::before { background: var(--surface); }
+button.chip.all::before { display: none; }
+button.chip.all { --lc: var(--ink); --lt: var(--surface); padding-left: 9px; }
+
+/* Layer focus: dim everything that isn't in the chosen layer */
+[data-layer] { transition: opacity 0.2s; }
+.page[data-focus="saas"] [data-layer]:not([data-layer~="saas"]),
+.page[data-focus="app"] [data-layer]:not([data-layer~="app"]),
+.page[data-focus="worker"] [data-layer]:not([data-layer~="worker"]),
+.page[data-focus="cbang"] [data-layer]:not([data-layer~="cbang"]),
+.page[data-focus="store"] [data-layer]:not([data-layer~="store"]),
+.page[data-focus="ext"] [data-layer]:not([data-layer~="ext"]),
+.page[data-focus="sbx"] [data-layer]:not([data-layer~="sbx"]) { opacity: 0.16; }
+
+/* Sections */
+section { display: flex; flex-direction: column; gap: 20px; padding-top: 64px; }
+section h3, .phase { scroll-margin-top: 12px; }
+.section-head { display: flex; flex-direction: column; gap: 8px; border-top: 2px solid var(--ink); padding-top: 14px; }
+.lede { font-size: var(--step-1); color: var(--muted); max-width: 64ch; }
+
+/* Hero */
+.hero { display: flex; flex-direction: column; gap: 18px; padding-top: 48px; }
+.hero h1 span { color: var(--c-app); }
+.stack {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.repo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  background: var(--lt);
+  border: 1px solid var(--lc);
+  border-radius: 8px;
+}
+.repo .path { font: 500 var(--step--1)/1.3 var(--font-mono); color: var(--lc); }
+.repo strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; }
+.repo p { font-size: var(--step--1); color: var(--muted); }
+
+/* Tables */
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: var(--step--1); }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+th {
+  font: 600 var(--step--1)/1.2 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+td.area { font-weight: 600; white-space: nowrap; }
+td.rej { color: var(--muted); }
+td .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.decisions { min-width: 820px; }
+/* Diagrams */
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+figcaption { font-size: var(--step--1); color: var(--muted); max-width: 80ch; }
+.diagram {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow-x: auto;
+  padding: 12px;
+}
+.diagram svg { display: block; width: 100%; height: auto; min-width: 760px; }
+
+.frame { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.frame.dash { stroke-dasharray: 6 5; }
+.frame-label { font: 600 12px var(--font-display); letter-spacing: 0.1em; fill: var(--muted); }
+.node rect { fill: var(--lt); stroke: var(--lc); stroke-width: 1.5; }
+.node .nt { font: 600 13px var(--font-body); fill: var(--ink); }
+.node .ns { font: 400 10.5px var(--font-mono); fill: var(--muted); }
+.node.post rect { stroke-dasharray: 5 4; }
+.node { cursor: pointer; }
+.node:hover rect, .node:focus-visible rect { stroke-width: 2.5; }
+.node.sel rect { stroke-width: 3; }
+.node:focus { outline: none; }
+.edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.edge.dash { stroke-dasharray: 5 4; }
+.ah { fill: var(--muted); }
+.ah-hot { fill: var(--c-app); }
+.elabel {
+  font: 400 11px var(--font-mono);
+  fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.hint { font-size: var(--step--1); color: var(--muted); }
+/* Two-column helpers */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel h3 { font-size: var(--step-1); text-transform: uppercase; letter-spacing: 0.06em; }
+ul.tight { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: 4px; }
+ul.tight li { max-width: 68ch; }
+pre.code {
+  margin: 0;
+  background: var(--sunk);
+  border-radius: 8px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font: 400 12.5px/1.6 var(--font-mono);
+}
+.code .k { color: var(--c-saas); }
+.code .s { color: var(--c-app); }
+.code .c { color: var(--muted); }
+.code .n { color: var(--c-worker); }
+/* Milestones */
+.progress { display: flex; flex-direction: column; gap: 8px; }
+.pbar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--sunk); }
+.pbar i { display: block; height: 100%; }
+.pbar .d { background: var(--ok); }
+.pbar .w { background: var(--warn); }
+.ms-list { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--rule); }
+.phase {
+  font: 600 var(--step--1)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  padding: 18px 0 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.ms {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  gap: 6px 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+  align-items: start;
+}
+.ms .id { font: 700 var(--step-2)/1 var(--font-display); color: var(--muted); }
+.ms .body { display: flex; flex-direction: column; gap: 6px; }
+.ms .body strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; }
+.ms .body p { font-size: var(--step--1); color: var(--muted); }
+.ms .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.status {
+  font: 600 11px/1 var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+span.status { cursor: default; }
+.status[data-s="doing"] { border-color: var(--warn); color: var(--warn); }
+.status[data-s="done"] { border-color: var(--ok); background: var(--ok); color: var(--surface); }
+.ms[data-s="done"] .id { color: var(--ok); }
+
+/* Tracks */
+.tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.track { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: var(--lt); border: 1px solid var(--lc); border-radius: 8px; }
+.track .tk { font: 700 var(--step-2)/1 var(--font-display); color: var(--lc); min-width: 1.2em; }
+.track div { display: flex; flex-direction: column; gap: 3px; }
+.track strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; }
+.track code { font-size: 12px; color: var(--muted); background: none; padding: 0; }
+.track p { font-size: var(--step--1); color: var(--muted); }
+[data-l="int"] { --lc: var(--ink); --lt: var(--sunk); }
+.lane-label { font: 600 12px var(--font-display); letter-spacing: 0.06em; fill: var(--muted); text-transform: uppercase; }
+.lane-box { cursor: pointer; }
+.lane-box rect { fill: var(--lt); stroke: var(--lc); stroke-width: 1.5; }
+.lane-box.c0 rect { fill: var(--sunk); stroke: var(--ink); }
+.lane-box.opt rect { stroke-dasharray: 4 3; }
+.lane-box .bid { font: 600 12px var(--font-mono); fill: var(--ink); }
+.lane-box .bname { font: 400 9.5px var(--font-mono); fill: var(--muted); }
+.lane-box:hover rect, .lane-box:focus-visible rect { stroke-width: 2.5; }
+.lane-box:focus { outline: none; }
+.lane-box[data-s="doing"] rect { stroke: var(--warn); stroke-width: 2.5; }
+.lane-box[data-s="done"] rect { fill: var(--ok); stroke: var(--ok); }
+.lane-box[data-s="done"] text { fill: var(--surface); }
+.needs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font: 500 11px/1 var(--font-mono); }
+.needs span { color: var(--muted); margin-right: 2px; }
+.needs a { padding: 3px 6px; border-radius: 4px; background: var(--sunk); color: var(--ink); text-decoration: none; }
+.needs a:hover { background: var(--rule); }
+.ms { scroll-margin-top: 24px; }
+.ms.flash { box-shadow: inset 4px 0 0 var(--c-app); }
+
+.qs { display: flex; flex-direction: column; border-top: 1px solid var(--rule); }
+.q { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.q strong { font-weight: 600; }
+.q p { font-size: var(--step--1); color: var(--muted); grid-column: 1; }
+.q .when { font: 500 var(--step--1)/1.4 var(--font-mono); color: var(--muted); grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+
+@media (max-width: 560px) {
+  h1 { font-size: var(--step-3); }
+  h2 { font-size: var(--step-2); }
+  .ms { grid-template-columns: 40px 1fr; }
+  .ms .status { grid-column: 2; justify-self: start; }
+  .q { grid-template-columns: 1fr; }
+  .q .when { grid-row: auto; grid-column: 1; align-items: flex-start; flex-direction: row; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* Added for the CAM design page */
+.backlink { font-size: var(--step--1); color: var(--muted); overflow-wrap: anywhere; }
+.backlink b { font-weight: 600; color: var(--ink); }
+.wide { min-width: 720px; }
+.mid { min-width: 560px; }
+pre.mock { line-height: 1.22; font-family: "DejaVu Sans Mono", Menlo, Consolas, var(--font-mono); }
+ol.tight { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 6px; }
+ol.tight li, .prose li { max-width: 68ch; }
+.prose { display: flex; flex-direction: column; gap: 12px; }
+.prose ul, .prose ol { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.prose h4, .panel h4 { margin: 0; font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; }
+td code { overflow-wrap: anywhere; }
+.ms .body p b { color: var(--ink); font-weight: 600; }
+.lifeline { stroke: var(--rule); stroke-width: 1.5; stroke-dasharray: 3 4; }
+/* Added for the sim-nodes page */
+.seq .msg { font: 400 11px var(--font-mono); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.seq .head rect { fill: var(--lt); stroke: var(--lc); stroke-width: 1.5; }
+.seq .head text { font: 600 13px var(--font-body); fill: var(--ink); }
+.seq .self rect { fill: var(--sunk); stroke: var(--rule); }
+.seq .self text { font: 400 11px var(--font-mono); fill: var(--muted); }
+.edge.hot { stroke: var(--c-app); }
+.edge.node-c { stroke: var(--c-worker); }
+.edge.store-c { stroke: var(--c-store); }
+.edge.ext-c { stroke: var(--c-ext); }
+.rec { border-left: 4px solid var(--c-app); background: var(--surface); padding: 14px 18px; border-radius: 0 8px 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.rec strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; text-transform: uppercase; }
+td.num { text-align: right; white-space: nowrap; font-family: var(--font-mono); }
+tr.total td { font-weight: 600; border-top: 2px solid var(--ink); }
+/* Added for the send-to-controller page: the controller layer, and mock UI */
+:root { --c-ctrl: #a8325a; --t-ctrl: color-mix(in srgb, var(--c-ctrl) 10%, var(--surface)); --err: #b3261e; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --c-ctrl: #ec7fa0; --err: #f2867e; }
+}
+:root[data-theme="dark"] { --c-ctrl: #ec7fa0; --err: #f2867e; }
+[data-l="ctrl"] { --lc: var(--c-ctrl); --lt: var(--t-ctrl); }
+.page[data-focus="ctrl"] [data-layer]:not([data-layer~="ctrl"]) { opacity: 0.16; }
+.edge.ctrl-c { stroke: var(--c-ctrl); }
+.edge.app-c { stroke: var(--c-app); }
+.edge.no { stroke: var(--err); stroke-dasharray: 4 4; }
+.elabel.no { fill: var(--err); }
+.verdict { font-weight: 600; }
+.verdict.yes { color: var(--ok); }
+.verdict.part { color: var(--warn); }
+.verdict.no { color: var(--err); }
+/* Mock UI */
+.mocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.ui {
+  background: var(--surface);
+  border: 1px solid var(--lc, var(--rule));
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.08);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--step--1);
+  overflow: hidden;
+}
+.ui .bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; background: var(--lt, var(--sunk)); border-bottom: 1px solid var(--rule); }
+.ui .bar b { font: 600 var(--step-0)/1.2 var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; }
+.ui .bar span { color: var(--muted); font-family: var(--font-mono); font-size: 11px; }
+.ui .in { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.ui .fld { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; align-items: baseline; }
+.ui .fld > span:first-child { color: var(--muted); }
+.ui .box { border: 1px solid var(--rule); border-radius: 6px; padding: 6px 9px; background: var(--bg); font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.ui .btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 4px; }
+.ui .btn { border: 1px solid var(--rule); border-radius: 6px; padding: 6px 12px; background: var(--surface); color: var(--ink); font: 500 var(--step--1)/1.2 var(--font-body); }
+.ui .btn.pri { background: var(--c-app); border-color: var(--c-app); color: var(--surface); }
+.ui .btn.ctl { background: var(--c-ctrl); border-color: var(--c-ctrl); color: var(--surface); }
+.ui .btn.dim { opacity: 0.5; }
+.ui .code { font: 700 2rem/1 var(--font-mono); letter-spacing: 0.12em; text-align: center; padding: 10px 0 4px; }
+.ui .qr { width: 84px; height: 84px; margin: 0 auto; background:
+  repeating-linear-gradient(90deg, var(--ink) 0 6px, transparent 6px 12px),
+  repeating-linear-gradient(0deg, var(--ink) 0 6px, transparent 6px 9px);
+  opacity: 0.75; border: 6px solid var(--surface); outline: 1px solid var(--rule); }
+.ui ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.ui li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: baseline; }
+.mk { font: 700 12px/1 var(--font-mono); text-align: center; }
+.mk.ok { color: var(--ok); }
+.mk.warn { color: var(--warn); }
+.mk.err { color: var(--err); }
+.mk.info { color: var(--muted); }
+.ui .chk { display: flex; gap: 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--err); border-radius: 6px; }
+.ui .chk i { width: 12px; height: 12px; border: 1.5px solid var(--ink); border-radius: 2px; flex: none; }
+.ui table td, .ui table th { padding: 6px 8px; }
+.badge { display: inline-block; font: 600 10.5px/1 var(--font-body); letter-spacing: 0.04em; padding: 4px 7px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.badge.ok { color: var(--ok); }
+.badge.warn { color: var(--warn); }
+.badge.err { color: var(--err); }
+.badge.info { color: var(--muted); }
+.who { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.inv { border: 2px solid var(--c-ctrl); border-radius: 10px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; background: var(--t-ctrl); }
+.inv strong { font: 600 var(--step-1)/1.2 var(--font-display); letter-spacing: 0.02em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<nav data-toc></nav>
+
+<div class="page" id="page">
+
+<header class="hero">
+  <span class="eyebrow">Design · December 2026 · jmpdsk</span>
+  <h1>Notes on <span>any page</span></h1>
+</header>
+
+<section id="status">
+  <h2>Status</h2>
+  <div class="owner-summary">
+    <p><b>State:</b> design only. No code yet.</p>
+    <p><b>What it is:</b> click anything in a site, type a short note, pick a type and priority. Agents read the notes.</p>
+    <p><b>How:</b> a browser extension adds it. The site needs no change. Notes go to jmpdsk.</p>
+    <p><b>Next:</b> the jmpdsk notes store and API (N1).</p>
+    <p><b>Waits on you:</b> review of this design, then go for N1.</p>
+  </div>
+</section>
+
+<section id="milestones">
+  <h2>Milestones</h2>
+  <div data-progress-chart="notes"></div>
+</section>
+
+<section id="decisions">
+  <h2>Decisions</h2>
+  <div data-decisions="/jmpdsk/docs/notes.html"></div>
+</section>
+
+<hr class="agent-divider">
+
+<!-- ===================================================== Design -->
+<section id="design">
+  <div class="section-head"><span class="eyebrow">For agents</span><h2>Design</h2></div>
+  <p class="lede">The owner reviews a running site and leaves short notes on what to fix. A note sits on a visual element. It holds a few words, a type and a priority. The tool records enough about the element for an agent to find it in the code without a long description. Precedents: Marker.io, BugHerd and Userback (pins, screenshots), Vercel Toolbar comments (injected by the platform, not the app), Hypothesis and the W3C Web Annotation model (several anchors with fallback), LocatorJS and the Vue inspector (element to source file).</p>
+
+  <div class="stack">
+    <div class="repo" data-l="ext"><span class="path">jmpdsk/extension</span><strong>Extension</strong>
+      <p>MV3, loaded unpacked. Options: the jmpdsk URL, the token and the site list. Injects the page UI on listed sites. Its background calls the jmpdsk API and captures screenshots.</p></div>
+    <div class="repo" data-l="app"><span class="path">jmpdsk/extension/page</span><strong>Page UI</strong>
+      <p>Picker, note dialog, pins and the corner panel. Runs in the extension's isolated world, inside one shadow root. A tiny main-world probe reads Vue component data.</p></div>
+    <div class="repo" data-l="saas"><span class="path">jmpdsk/jmpdsk/notes.py</span><strong>jmpdsk server</strong>
+      <p>Reads and writes the notes file and screenshots of each site. Token auth, as the rest of the API.</p></div>
+    <div class="repo" data-l="store"><span class="path">&lt;repo&gt;/notes/&lt;site&gt;.json</span><strong>Notes files</strong>
+      <p>One JSON file per site, and one PNG per note. The workspace maps each site to a folder.</p></div>
+    <div class="repo" data-l="worker"><span class="path">jmpdsk notes</span><strong>Agent CLI</strong>
+      <p>Lists open notes as markdown with screenshot paths. Sets a status and a reply.</p></div>
+  </div>
+
+  <h3>Staying out of the app's way</h3>
+  <ul>
+    <li><b>No app code.</b> The extension injects on the listed sites only. Users of the site never get it. Permission is holding the jmpdsk token.</li>
+    <li><b>Isolated world.</b> The UI runs in the content script's world. The app's globals and the UI's cannot touch. The page cannot call the extension's API.</li>
+    <li><b>One shadow root</b> appended to <code>&lt;html&gt;</code> holds all UI. No styles leak either way.</li>
+    <li><b>No DOM writes.</b> Pins and the highlight live in a fixed overlay with <code>pointer-events: none</code>, placed from <code>getBoundingClientRect</code>. Nothing is added to the app's elements, so Vue cannot clobber it and layout does not change.</li>
+    <li><b>Pick layer.</b> While picking, a transparent layer in the shadow root covers the page and takes every pointer event, so the app sees none. <code>elementsFromPoint</code>, skipping the layer, finds the element. Esc leaves. Outside pick mode the UI has no listeners on the page, only the hotkey.</li>
+    <li><b>No patching</b> of <code>fetch</code>, <code>console</code>, <code>getContext</code> or the router.</li>
+  </ul>
+
+  <h3>Choosing the element</h3>
+  <ul>
+    <li><b>Hover highlight</b>, as in the devtools inspector, with a label: tag, name and component.</li>
+    <li><b>Snap up</b> from the element under the pointer to the nearest meaningful one: a control (<code>button</code>, <code>a</code>, <code>input</code>, <code>select</code>), an element with a <code>role</code>, <code>aria-label</code>, <code>id</code> or <code>data-testid</code>, or a Vue component root.</li>
+    <li><b><kbd>[</kbd> and <kbd>]</kbd></b> walk to the parent and the child, never to an element that covers the window. The wheel scrolls the page. The dialog shows the chosen element's breadcrumb.</li>
+    <li><b>Region:</b> drag to mark a rectangle inside an element, e.g. a spot in the 3D view. It is stored as fractions of the element.</li>
+  </ul>
+
+  <h3>Anchors: how an agent finds the element</h3>
+  <p>Each note stores several anchors. The agent cross-checks them. The page re-anchors with them.</p>
+  <ul>
+    <li><b>Screenshot:</b> the element with some margin, outlined. <code>chrome.tabs.captureVisibleTab</code> in the background, cropped there with <code>OffscreenCanvas</code>. It captures the composited tab, so WebGL shows, though the viewer runs without <code>preserveDrawingBuffer</code>. The UI hides during capture, except the outline. Visible viewport only.</li>
+    <li><b>Source:</b> the Vue component chain from <code>__vueParentComponent</code>: <code>type.__name</code> or <code>name</code>, and <code>type.__file</code> where the build keeps it (dev). Read by the main-world probe (below).</li>
+    <li><b>Text:</b> role, accessible name, trimmed text, and the nearest heading or label. Agents grep for these.</li>
+    <li><b>Selector:</b> a CSS path that prefers <code>id</code>, <code>data-testid</code>, ARIA attributes and stable classes. It skips scoped <code>data-v-*</code> and hashed classes.</li>
+    <li><b>Place:</b> URL, title, viewport, device pixel ratio and the element's rectangle.</li>
+  </ul>
+  <p><b>Re-anchoring on the page:</b> the selector first, checked against role and name. If that fails, the best match on tag, role, name, text and component. If none, the note is "not found" in the panel list.</p>
+
+  <h3>The main-world probe</h3>
+  <p>The isolated world cannot see <code>__vueParentComponent</code>. A main-world script (MV3 <code>world: "MAIN"</code>) listens on <code>document</code> for a <code>jmpdsk-notes:probe</code> event. The UI dispatches it on the element. The probe replies with a <code>jmpdsk-notes:component</code> event whose detail is a JSON string. No attributes are set on the element. The probe only reads. The page can forge its reply, which costs nothing but a wrong component name.</p>
+
+  <h3>The UI</h3>
+  <ul>
+    <li><b>Corner panel</b>, bottom right, collapsed: the count of open notes on this page, an eye to show or hide pins, and a pick button.</li>
+    <li><b>Expanded:</b> every note of the site, filtered by page, type, priority and status. A click scrolls to the element and flashes it, or opens its page. Settings: pins on or off, the corner, the hotkey.</li>
+    <li><b>Pins:</b> a small dot at the element's top right, colored by priority, hollow when fixed. A click opens the dialog.</li>
+    <li><b>Dialog:</b> text, type, priority and status. The agent's reply, when there is one. Save, delete, and Esc to close.</li>
+    <li><b>Shortcut</b> <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, the extension command "Add a note", starts picking. The browser owns it, so it can be rebound at <code>chrome://extensions/shortcuts</code>.</li>
+  </ul>
+
+  <h3>Data</h3>
+  <p><code>&lt;folder&gt;/&lt;site&gt;.json</code>, where the site is the host and port, e.g. <code>camotics.org</code> or <code>localhost:3000</code>. Screenshots are <code>&lt;folder&gt;/&lt;site&gt;/&lt;id&gt;.png</code>. The workspace file maps sites to folders:</p>
+<pre class="code">"notes": {"camotics-online/notes": ["camotics.org", "camotics.org", "localhost:3000"],
+          "types": ["bug", "usability", "documentation", "feature", "visual", "text"]}</pre>
+<pre class="code">{"notes": [
+  {"id": "n12", "created": "2026-12-09T14:02:11Z", "updated": "2026-12-09T14:02:11Z",
+   "type": "usability", "priority": "high", "status": "open",
+   "text": "Too easy to miss; move next to the machine list",
+   "reply": "",
+   "page": {"url": "https://camotics.org/equipment", "title": "Equipment",
+            "viewport": [1600, 1000], "dpr": 2},
+   "anchor": {"selector": "main [aria-label='Machines'] button.add",
+              "role": "button", "name": "Add machine", "text": "Add",
+              "context": "Machines", "components": ["EquipmentMachines", "EquipmentPage"],
+              "file": "app/components/equipment/EquipmentMachines.vue",
+              "rect": [1210, 184, 64, 28], "region": null},
+   "shot": "n12.png"}]}</pre>
+  <p>Status: <code>open</code> → <code>fixed</code> (the agent, with a reply) → <code>closed</code> (the owner, after checking). The owner may set it back to <code>open</code>. Priority: <code>high</code>, <code>normal</code>, <code>low</code>.</p>
+
+  <h3>API (jmpdsk)</h3>
+  <p>Bearer token, as the rest. The extension's background calls it, so no CORS and no Local Network Access prompt.</p>
+  <ul>
+    <li><code>GET /_notes?site=&lt;site&gt;</code> → <code>{notes, types}</code>. 404 for a site not in the workspace.</li>
+    <li><code>PUT /_notes/&lt;site&gt;/&lt;id&gt;</code> <code>{note}</code> → the note. The server sets <code>updated</code>. A new id creates.</li>
+    <li><code>PUT /_notes/&lt;site&gt;/&lt;id&gt;.png</code> (<code>image/png</code>) → <code>{}</code>.</li>
+    <li><code>DELETE /_notes/&lt;site&gt;/&lt;id&gt;</code> → <code>{}</code>. Removes the PNG too.</li>
+  </ul>
+  <p>Writes are atomic (temp file and rename). One owner writes, so the last write wins.</p>
+
+  <h3>Extension messages</h3>
+  <p>The page UI calls <code>chrome.runtime.sendMessage</code>. The background takes the site from the sender's tab URL (host and port). Replies are the result, or <code>{error}</code>.</p>
+  <ul>
+    <li><code>{op: "list"}</code> → <code>{notes, types}</code></li>
+    <li><code>{op: "put", note}</code> → <code>{note}</code>. The UI makes new ids: <code>"n" + Date.now().toString(36)</code>.</li>
+    <li><code>{op: "delete", id}</code> → <code>{}</code></li>
+    <li><code>{op: "shot", id, rect: [x, y, w, h], dpr}</code> → <code>{}</code>. The rect is in CSS pixels of the viewport, margin included. The background captures, crops and uploads <code>&lt;id&gt;.png</code>. The UI hides itself, except the outline, until the reply.</li>
+  </ul>
+  <p>Loading: <code>content.js</code> (isolated world) runs <code>import(chrome.runtime.getURL("page/ui.js"))</code> and calls its <code>start({send})</code>, where <code>send(msg)</code> returns a promise of the reply. It never rejects: any failure, jmpdsk's or the messaging's, resolves <code>{error}</code> with a short message. The probe: the UI dispatches <code>jmpdsk-notes:probe</code> (bubbles, composed) on the element. <code>probe.js</code> (main world) answers at once, during that dispatch, with <code>jmpdsk-notes:component</code> on <code>document</code>, its <code>detail</code> a JSON string <code>{components, file}</code>, innermost first; <code>file</code> is null when the build drops it. UI settings live in <code>chrome.storage.local</code>; the options page owns the keys <code>url</code>, <code>token</code> and <code>sites</code>.</p>
+
+  <h3>Agent CLI</h3>
+<pre class="code">jmpdsk notes list [site] [--all]        # open notes as markdown, with screenshot paths
+jmpdsk notes set &lt;site&gt; &lt;id&gt; --status fixed --reply "Moved beside the list"</pre>
+  <p>AGENTS.md gets a short section: read the screenshot first, find the file from <code>file</code> or <code>components</code>, confirm with <code>name</code> and <code>context</code>, and set <code>fixed</code> with a one-line reply.</p>
+</section>
+
+<!-- ===================================================== Milestone details -->
+<section id="details">
+  <div class="section-head"><span class="eyebrow">Build order</span><h2>Milestone details</h2></div>
+  <div class="ms-list">
+    <div class="ms" data-item="N1" id="N1" data-layer="saas store">
+      <span class="id">N1</span>
+      <div class="body"><strong>Notes store and API</strong>
+        <p><code>jmpdsk/notes.py</code> and the routes in <code>handler.py</code>. The <code>notes</code> key in the workspace file. API.md.</p>
+        <p><b>Done when:</b> a test puts, lists, updates and deletes a note and its PNG for a mapped site. An unmapped site gets 404. No token gets 401.</p></div></div>
+    <div class="ms" data-item="N2" id="N2" data-layer="ext">
+      <span class="id">N2</span>
+      <div class="body"><strong>Extension shell</strong>
+        <p>Manifest, options page, background (API calls, <code>captureVisibleTab</code> and crop), injection on the listed sites, the main-world probe.</p>
+        <p><b>Depends on:</b> N1.</p>
+        <p><b>Done when:</b> loaded unpacked in Chromium, it injects on <code>localhost:3000</code> only, and a test message round-trips to jmpdsk and back.</p></div></div>
+    <div class="ms" data-item="N3" id="N3" data-layer="app">
+      <span class="id">N3</span>
+      <div class="body"><strong>Picker and anchors</strong>
+        <p>Pick mode, snap up, <kbd>[</kbd> <kbd>]</kbd>, region drag. Building the anchor record. Re-anchoring.</p>
+        <p><b>Depends on:</b> N2's probe.</p>
+        <p><b>Done when:</b> on CAMotics online in dev, picking a toolbar button, a dialog field and a spot in the 3D view each gives the right component, name and rectangle. The app sees no click while picking. Each re-anchors after a reload.</p></div></div>
+    <div class="ms" data-item="N4" id="N4" data-layer="app">
+      <span class="id">N4</span>
+      <div class="body"><strong>Dialog, pins and panel</strong>
+        <p>The note dialog, the overlay with pins and the corner panel with its list, filters and settings.</p>
+        <p><b>Depends on:</b> N3.</p>
+        <p><b>Done when:</b> the owner adds, edits and deletes notes on CAMotics online, toggles pins, and finds each note from the list. The screenshot of a note on the 3D view is not blank.</p></div></div>
+    <div class="ms" data-item="N5" id="N5" data-layer="worker">
+      <span class="id">N5</span>
+      <div class="body"><strong>Agent CLI and guide</strong>
+        <p><code>jmpdsk notes list</code> and <code>set</code>. The AGENTS.md section.</p>
+        <p><b>Depends on:</b> N1.</p>
+        <p><b>Done when:</b> an agent given only "fix the open notes" finds the file for three real notes and marks them fixed.</p></div></div>
+  </div>
+</section>
+
+<!-- ===================================================== Risks -->
+<section id="risks">
+  <div class="section-head"><span class="eyebrow">What can go wrong</span><h2>Risks</h2></div>
+  <div class="scroll"><table class="mid">
+    <thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td><b>Production builds drop component names.</b> <code>__file</code> is dev only, and <code>__name</code> may not survive.</td><td>Check a Nuxt production build in N3. The screenshot, text and selector still work without it.</td></tr>
+      <tr><td><b>Re-anchoring finds the wrong element</b> after the UI changes.</td><td>Require role and name to agree with the selector. Show "not found" rather than guess.</td></tr>
+      <tr><td><b>Pins drift</b> while the page scrolls or animates.</td><td>Re-place on scroll, resize, <code>ResizeObserver</code> and <code>MutationObserver</code>, batched with <code>requestAnimationFrame</code>.</td></tr>
+      <tr><td><b>The token in the extension</b> gives full jmpdsk access.</td><td>Only the background holds it. The page cannot reach it. A notes-only token can come later.</td></tr>
+    </tbody></table></div>
+</section>
+
+<!-- ===================================================== References -->
+<section id="references">
+  <div class="section-head"><span class="eyebrow">Reading</span><h2>References</h2></div>
+  <ul>
+    <li>W3C Web Annotation Data Model: selectors and fallback.</li>
+    <li>Chrome: <code>chrome.tabs.captureVisibleTab</code>, content scripts with <code>world: "MAIN"</code>.</li>
+    <li>Marker.io, BugHerd, Userback: pins and report contents. Vercel Toolbar: injected comments.</li>
+    <li>LocatorJS, the Vue inspector: element to source file.</li>
+    <li><code>camotics/web/viewer/src/viewer.js</code>: the WebGL context, without <code>preserveDrawingBuffer</code>.</li>
+  </ul>
+</section>
+
+</div>
+<script src="/_/widgets.js"></script>
+</body>
