@@ -329,9 +329,9 @@ they can be deleted (unregistered).
 ## Issues
 
 The workspace's issues (design: `jmpdsk/docs/issues.html`). The store is
-SQLite beside the workspace file, `<dir>/.jmpdsk/<stem>/issues.db` (e.g.
-`~/projects/.jmpdsk/jmpdsk/` for `~/projects/jmpdsk.jmpdsk`), screenshots in
-its `shots/`. A store in the old place, `<dir>/<stem>.issues/`, moves there
+SQLite beside the workspace file, `<dir>/.jmpdsk/issues.db` whatever the
+file's name, screenshots in its `shots/`; a second server on the same folder
+exits. A store in the old place, `<dir>/<stem>.issues/`, moves there
 on start. The server is the only writer; each change is one transaction
 with its events.
 

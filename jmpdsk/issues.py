@@ -1,10 +1,10 @@
 '''Local issues: projects, issues with their thread (events), dependencies,
 refs, questions, screenshots and full-text search, in SQLite beside the
-workspace file: <dir>/.jmpdsk/<stem>/issues.db, screenshots in its shots/.
+workspace file: <dir>/.jmpdsk/issues.db, screenshots in its shots/.
 The server is the only writer.  The workspace's repos are the top-level
 projects.  cli() is the client side: jmpdsk issue ...  See API.md and
 docs/issues.html.'''
-import argparse, base64, json, os, re, sqlite3, sys, threading, time
+import argparse, base64, fcntl, json, os, re, sqlite3, sys, threading, time
 from contextlib import contextmanager
 from urllib.parse import quote, urlencode, urlparse
 from . import agents, client, workspace
@@ -87,9 +87,16 @@ class Error(Exception):
     self.code = code
 
 
-def folder():
-  d, name = os.path.split(os.path.splitext(workspace.path)[0])
-  return os.path.join(d, '.jmpdsk', name)
+def folder(): return os.path.join(os.path.dirname(workspace.path), '.jmpdsk')  # the folder's, any file name
+
+
+def claim():
+  'Lock the store for this server while it runs, else exit.'
+  global held
+  os.makedirs(folder(), exist_ok = True)
+  held = open(os.path.join(folder(), 'lock'), 'w')
+  try: fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+  except OSError: sys.exit(f'jmpdsk: another server uses {folder()}')
 def shot_file(i, name): return os.path.join(folder(), 'shots', f'{i}-{name}')
 def now(): return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 def loads(s): return None if s is None else json.loads(s)
@@ -112,9 +119,10 @@ def connect():
   p = os.path.join(folder(), 'issues.db')
   if p != path:
     old = os.path.splitext(workspace.path)[0] + '.issues'  # where stores were once
-    if os.path.isdir(old) and not os.path.exists(folder()):
-      os.makedirs(os.path.dirname(folder()), exist_ok = True)
-      os.rename(old, folder())
+    os.makedirs(folder(), exist_ok = True)
+    if os.path.isdir(old) and not os.path.exists(p):
+      for n in os.listdir(old): os.rename(os.path.join(old, n), os.path.join(folder(), n))
+      os.rmdir(old)
     os.makedirs(os.path.join(folder(), 'shots'), exist_ok = True)
     db = sqlite3.connect(p, isolation_level = None, check_same_thread = False)
     db.row_factory = sqlite3.Row

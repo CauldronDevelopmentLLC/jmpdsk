@@ -59,6 +59,7 @@ def main(args = None):
     ('' if o.http else ' certificate SHA-256 ' + auth.fingerprint(cert))
   if o.cmd == 'url': return print(line)
 
+  issues.claim()
   server = Server((o.host, port), Handler)
   if not o.http:
     server.socket = auth.context(cert, key).wrap_socket(server.socket, server_side = True,

@@ -312,7 +312,7 @@ class Issues(unittest.TestCase):
       self.assertEqual(issues.db.execute('PRAGMA user_version').fetchone()[0], issues.VERSION)
       # Moved from beside the workspace file
       self.assertFalse(os.path.exists(os.path.join(tmp.name, 'v2', 'ws.issues')))
-      self.assertEqual(issues.path, os.path.join(tmp.name, 'v2', '.jmpdsk', 'ws', 'issues.db'))
+      self.assertEqual(issues.path, os.path.join(tmp.name, 'v2', '.jmpdsk', 'issues.db'))
       ps = {p['key']: p['repo'] for p in self.ok('GET', '/_issues/projects')['projects']}
       self.assertEqual(ps, dict(site = 'site', **{'gaps-cam': 'site'}, sub = 'site'))
       i = self.ok('GET', '/_issues/CO-1')

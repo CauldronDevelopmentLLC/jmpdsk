@@ -67,9 +67,9 @@ holds its repos:
   removing one needs a restart; settings apply at once.
 - `port`: needs a restart. All other edits apply at once.
 
-The issues live beside the workspace file, in
-`.jmpdsk/<name>/` (`issues.db` and `shots/`). A store from before, in
-`<name>.issues/`, moves there on start.
+The issues live beside the workspace file, in `.jmpdsk/` (`issues.db` and
+`shots/`), whatever the file's name: one store per folder, used by one server
+at a time. A store from before, in `<name>.issues/`, moves there on start.
 
 ## Claude Code settings
 
