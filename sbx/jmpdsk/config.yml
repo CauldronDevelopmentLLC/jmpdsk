@@ -38,7 +38,7 @@ containers:
     wait-port: 8254 # The server, which writes its token before it listens
 rules:
   _jmpdsk:
-    - The jmpdsk image: jmpdsk, its extension and scripts, read-only.
+    - 'The jmpdsk image: jmpdsk, its extension and scripts, read-only.'
     - bind: {image: jmpdsk, dst: /opt/jmpdsk}
   # jmpdsk's config, with its token, beside the containers' homes: made in
   # the server's, it could stop its home being filled on the first run
