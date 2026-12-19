@@ -18,10 +18,22 @@ function tool(L, b) {
   L.entries.push(e)
 }
 
+// A note: what went into the session besides the user's own words, folded
+// to one line (label): a scheduled prompt, another session's message, a
+// task's notification, the summary of a compaction, the model's thinking
+const note = (L, cls, label, body) => L.entries.push({k: 'note', cls, label, html: markdown(body.trim())})
+const tagged = (t, tag) => t.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1].trim()
+
 export function addRecord(L, r) {
   const c = r.message?.content
   const msg = (cls, text) => {
     if (!text.trim()) return
+    if (r.compact) return note(L, 'compact', 'Conversation compacted', text)
+    if (text.startsWith('<task-notification>'))
+      return note(L, 'task', tagged(text, 'summary') || 'Task notification', tagged(text, 'result') || '')
+    const peer = text.match(/<cross-session-message\b([^>]*)>([\s\S]*?)<\/cross-session-message>/)
+    if (peer) return note(L, 'peer', `Message from ${peer[1].match(/from-name="([^"]*)"/)?.[1] || 'another session'}`, peer[2])
+    if (r.meta) return text.startsWith('<') || note(L, 'meta', text.trim().split('\n')[0].slice(0, 120), text)
     // A slash command the user ran, and its output
     const cmd = text.match(/<command-name>([^<]*)<\/command-name>/)
     const out = text.match(/<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/)
@@ -40,6 +52,7 @@ export function addRecord(L, r) {
   if (typeof c === 'string') return msg(r.type, c)
   for (const b of c || []) {
     if (b.type === 'text') msg(r.type, b.text)
+    else if (b.type === 'thinking' && b.thinking?.trim()) note(L, 'thinking', 'Thinking', b.thinking)
     else if (b.type === 'tool_use') tool(L, b)
     else if (b.type === 'tool_result') {
       const e = L.tools.get(b.tool_use_id)

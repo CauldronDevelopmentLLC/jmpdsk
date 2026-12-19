@@ -102,19 +102,6 @@ def said(prompt, rec):
     f'<command-name>{p.split()[0]}</command-name>' in t for t in texts)
 
 
-def steered(data):
-  'Messages sent during a turn: the CLI records them as queued_command attachments.'
-  out = []
-  for line in data.splitlines():
-    if b'queued_command' not in line: continue
-    try: r = json.loads(line)
-    except ValueError: continue
-    a = r.get('attachment') or {}
-    if r.get('type') == 'attachment' and a.get('type') == 'queued_command':
-      out.append(dict(type = 'user', t = r.get('timestamp'), message = dict(content = a.get('prompt', ''))))
-  return out
-
-
 def check(sid):
   'Messages that went out are delivered once the transcript has them.  Hold cond.'
   out = [m for m in run(sid)['queue'] if m['state'] in ('sending', 'failed')]
@@ -125,7 +112,7 @@ def check(sid):
       f.seek(min(sent.get(m['qid'], 0) for m in out))
       data = f.read()
   except OSError: return
-  recs = [r for r in sessions.records(data) if r['type'] == 'user'] + steered(data)
+  recs = [r for r in sessions.records(data) if r['type'] == 'user' and not r.get('meta')]
   for m in out:
     r = next((r for r in recs if m['created'] - 5 < (sessions.epoch(r['t']) or 0) and said(m['prompt'], r)), None)
     if r:
@@ -255,7 +242,7 @@ async def read(sid, c):
           if any(q['state'] == 'delivered' for q in r['queue']):
             r['queue'] = [q for q in r['queue'] if q['state'] != 'delivered']
             save()
-            changed()
+            changed(True)  # the log has it now: the page reads it again
   except Exception as e:
     run(sid)['error'] = f'{type(e).__name__}: {e}' + ''.join('\n' + l for l in c.stderr)
   finally:

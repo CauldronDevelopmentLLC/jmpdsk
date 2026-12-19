@@ -269,9 +269,15 @@ def records(data):
     if r.get('type') == 'system' and r.get('subtype') == 'local_command':
       # A slash command's output, shown as part of the user's command
       yield dict(type = 'user', t = r.get('timestamp'), message = dict(content = r.get('content', '')))
-    elif r.get('type') in ('user', 'assistant') and not r.get('isMeta'):
+    elif r.get('type') == 'attachment' and (r.get('attachment') or {}).get('type') == 'queued_command':
+      # A message sent during a turn: the CLI adds it to a tool result, with no user record
+      yield dict(type = 'user', t = r.get('timestamp'), message = dict(content = trim(r['attachment'].get('prompt', ''), 20000)))
+    elif r.get('type') in ('user', 'assistant'):
       out = dict(type = r['type'], t = r.get('timestamp'), uuid = r.get('uuid'),
         message = trim(r.get('message'), 20000))
+      # meta: text Claude Code adds (scheduled prompts, other sessions' messages); compact: the summary
+      if r.get('isMeta'): out['meta'] = True
+      if r.get('isCompactSummary'): out['compact'] = True
       res = r.get('toolUseResult')
       if isinstance(res, dict) and 'answers' in res:  # AskUserQuestion's answers
         out['ask'] = dict(answers = res['answers'], annotations = res.get('annotations'))

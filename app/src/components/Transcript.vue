@@ -103,6 +103,8 @@ async function branch(e, rewind) {
         <button class="ag-icon" title="Rewind: continue from before this message" @click="branch(e, true)"><Icon n="rewind"/></button>
       </span><template v-if="e.out"><details class="ag-cmd"><summary>{{ e.text || 'Command output' }}</summary>
         <div class="ag-out md" v-html="e.out"/></details></template><span v-else v-html="linkText(e.text)"></span></div>
+      <details v-else-if="e.k === 'note'" class="ag-cmd note" :class="e.cls"><summary>{{ e.label }}</summary>
+        <div class="ag-out md" v-html="linkRefs(e.html)"/></details>
       <ToolEntry v-else :e="e"/>
     </template>
     <QueuedMsg v-for="m in sending" :key="m.qid" :id="x.id" :m="m"/>
@@ -118,6 +120,7 @@ async function branch(e, rewind) {
 .ag-tx { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; background: var(--w-sunk);
   border-radius: 4px; font-size: .85rem; }
 .ag-msg { position: relative; }
+.note > summary { color: var(--w-muted); font-family: inherit; }
 .acts { position: absolute; top: 2px; right: 2px; display: none; gap: 2px; padding: 1px;
   border-radius: 4px; background: var(--w-surface); }
 .ag-msg:hover .acts { display: flex; }

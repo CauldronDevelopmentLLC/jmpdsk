@@ -116,4 +116,13 @@ class Transfer(unittest.TestCase):
     self.assertRaises(LookupError, transfer.export, dict(ids = 'ccc,zzz'))
 
 
+class Records(unittest.TestCase):
+  def test_steered(self):
+    'A message sent during a turn, recorded only as a queued_command attachment, is a user record.'
+    data = b'\n'.join(json.dumps(r).encode() for r in (
+      dict(type = 'attachment', timestamp = 'T', attachment = dict(type = 'queued_command', prompt = 'hi')),
+      dict(type = 'attachment', attachment = dict(type = 'other'))))
+    self.assertEqual(list(sessions.records(data)), [dict(type = 'user', t = 'T', message = dict(content = 'hi'))])
+
+
 if __name__ == '__main__': unittest.main()
