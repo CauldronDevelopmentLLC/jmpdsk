@@ -13,6 +13,8 @@ export default {
   done: L('circle-check'), skip: L('circle-slash'), discuss: L('messages-square'), image: L('image-plus'),
   labels: L('tag'), newProject: L('folder-plus'), editProject: L('folder-pen'), reply: L('reply'), deny: L('ban'),
   file: L('file'), fileImage: L('file-image'), folder: L('folder'), folderOpen: L('folder-open'),
+  hide: L('eye-off'), show: L('eye'),
   link: L('link'), code: L('code'), login: L('log-in'), logout: L('log-out'), send: L('send'), stop: L('square'), next: L('arrow-right'),
   terminal: L('square-terminal'), zoomIn: L('zoom-in'), zoomOut: L('zoom-out'),
+  map: L('map'), download: L('download'), upload: L('upload'),
 }

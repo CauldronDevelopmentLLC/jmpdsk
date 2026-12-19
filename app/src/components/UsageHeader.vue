@@ -1,15 +1,17 @@
 <!-- Per agent: its login with Log in / Log out, plan limits (as the Claude
-     Code extension shows them) with token totals in tooltips, and the token
-     totals when sessions can be billed per token (a key); the notifications
-     switch, the timers count and the tab group layout control -->
+     Code extension shows them) with token totals in tooltips, also on the
+     login when sessions can be billed per token (a key); what waits on the
+     owner; the notifications switch, the timers count, the tab group
+     layout control and Restart server -->
 <script setup>
 import {computed} from 'vue'
-import {agents, now, timers, can, post, notifyState, enableNotify} from '../lib/store.js'
+import {agents, state, now, timers, can, post, send, notifyState, enableNotify} from '../lib/store.js'
 import {ago, kTok, cronText, until, heat} from '../lib/format.js'
 import {layout, setGroups} from '../lib/layout.js'
 import {openDialog, confirm, fail} from '../lib/dialog.js'
 import Icon from './Icon.vue'
 import LoginDialog from './LoginDialog.vue'
+import WaitingBanner from './WaitingBanner.vue'
 
 const resets = at => {
   const s = (new Date(at) - now.value * 1000) / 1000
@@ -31,11 +33,11 @@ const mods = computed(() => agents.value.map(m => {
         tip(l.kind === 'session' ? 'five_hour' : l.model ? '' : 'seven_day')}
   })
   const perToken = !m.plan || m.accounts?.some(a => a !== 'subscription')
-  const totals = !perToken ? [] : Object.keys(SPANS).filter(k => t[k]).map(k => ({name: SPANS[k], text: toks(t[k])}))
+  const totals = !perToken ? '' : Object.keys(SPANS).filter(k => t[k]).map(k => `\n${SPANS[k]}: ${toks(t[k])}`).join('')
   const l = m.login || {}
-  const login = l.loggedIn == null ? null : !l.loggedIn ? 'Not logged in' :
+  const login = l.loggedIn == null ? null : !l.loggedIn ? (l.expired ? 'Login expired' : 'Not logged in') :
     `${m.name}: ${l.email || 'logged in'} · ${l.authMethod === 'claude.ai' ? 'subscription' : l.authMethod}`
-  return {m, bars, totals, login}
+  return {m, bars, login, tip: totals && 'Tokens of all sessions' + totals}
 }))
 const multi = computed(() => agents.value.length > 1)
 
@@ -43,6 +45,15 @@ async function logout(m) {
   if (!await confirm(`Log out of ${m.name} on this server? Sessions on the subscription stop ` +
     'working until you log in again.', 'Log out')) return
   const res = await post('logout', {agent: m.id})
+  if (res.error) fail(res.error)
+}
+
+// The page reconnects when the server is back
+async function restart() {
+  const busy = state.value.sessions.filter(s => s.state === 'working').map(s => s.title || s.id.slice(0, 8))
+  if (!await confirm('Restart the jmpdsk server? Its terminals close; configured ones come back.' +
+    (busy.length ? ` These sessions are working and will be stopped: ${busy.join(', ')}.` : ''), 'Restart')) return
+  const res = await send('/_restart', {})
   if (res.error) fail(res.error)
 }
 
@@ -54,7 +65,7 @@ const timersTip = computed(() => timers.value.map(t => `${t.session}: ${cronText
   <header class="usage">
     <template v-for="g in mods" :key="g.m.id">
       <b v-if="multi">{{ g.m.name }}</b>
-      <span v-if="g.login" class="login">{{ g.login }}
+      <span v-if="g.login" class="login" :title="g.tip">{{ g.login }}
         <template v-if="can(g.m.id, 'login')">
           <button v-if="g.m.login.loggedIn" class="ag-btn" @click="logout(g.m)"><Icon n="logout"/>Log out</button>
           <button v-else class="ag-btn" @click="openDialog(LoginDialog, {agent: g.m.id})"><Icon n="login"/>Log in</button>
@@ -67,9 +78,8 @@ const timersTip = computed(() => timers.value.map(t => `${t.session}: ${cronText
         <span v-if="g.bars.length" class="ag-mut">updated {{ ago(g.m.usage.updated) }} ago</span>
         <span v-else class="ag-mut">Plan usage appears when the server has fetched it.</span>
       </template>
-      <span v-for="t in g.totals" :key="t.name" class="use" title="Tokens of all sessions">
-        <b>{{ t.name }}</b><span class="ag-mut">{{ t.text }}</span></span>
     </template>
+    <WaitingBanner/>
     <span class="right">
       <button v-if="notifyState === 'default'" class="ag-icon" @click="enableNotify"
         title="Enable notifications: when an agent waits on you and this page is hidden"><Icon n="bell"/></button>
@@ -78,6 +88,7 @@ const timersTip = computed(() => timers.value.map(t => `${t.session}: ${cronText
         <button v-for="n in 3" :key="n" :class="{on: layout.groups.length === n}" @click="setGroups(n)">
           <i v-for="k in n" :key="k"></i></button>
       </span>
+      <button class="ag-icon" @click="restart" title="Restart server"><Icon n="reload"/></button>
     </span>
   </header>
 </template>
@@ -89,6 +100,9 @@ const timersTip = computed(() => timers.value.map(t => `${t.session}: ${cronText
 .use, .login { display: flex; gap: 8px; align-items: center; }
 .login .ag-btn { padding: 0 8px; font-size: .8rem; }
 .use .pg-bar { width: 10rem; flex: none; }
+/* The banner fills its row's room left of the controls, the header's full
+   height; with less than its min width it takes the next row */
+.ag-banner { flex: 1 0 20rem; min-width: 0; align-self: stretch; margin: -.4rem 0; padding: 0 1rem; }
 .right { margin-left: auto; display: flex; gap: 16px; align-items: center; }
 .timers { display: flex; gap: 4px; align-items: center; color: var(--w-muted); cursor: default; }
 .groups { display: flex; gap: 2px; }

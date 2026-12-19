@@ -4,7 +4,7 @@ Files in DIR ($JMPDSK_CONFIG, else ~/.config/jmpdsk), readable by the
 owner only: token, secret, url (the last server started's) and the
 self-signed cert.pem and key.pem.  The token and secret are read on every
 request, so a new token signs everyone out at once.'''
-import hashlib, hmac, ipaddress, os, re, secrets, socket, ssl, subprocess, sys
+import hashlib, hmac, html, ipaddress, os, re, secrets, socket, ssl, subprocess, sys
 from urllib.parse import parse_qsl, urlencode, urlparse
 
 DIR = os.path.expanduser(os.environ.get('JMPDSK_CONFIG') or '~/.config/jmpdsk')
@@ -91,18 +91,24 @@ def context(cert, key):
 def check(h):
   '''How request h is signed in: "bearer" (scripts, hooks) or "cookie" (a
   browser).  Else None, after answering it: a GET with a valid ?token= gets
-  the cookie and a redirect to its URL without the token, others a 401.'''
+  the cookie and a page that moves to its URL without the token, others a 401.'''
   url, name = urlparse(h.path), f'jmpdsk-{h.server.server_address[1]}'
   q = parse_qsl(url.query, keep_blank_values = True)
   given = dict(q).get('token')
   if given is not None and h.command == 'GET' and valid(given, token()):
     rest = urlencode([(k, v) for k, v in q if k != 'token'])
-    h.send_response(302)
+    to = '/' + url.path.lstrip('/') + ('?' + rest if rest else '')  # never //other.host
+    # A page, not a 302: the navigation it starts is same-site, so the Strict
+    # cookie goes with it even when the link was on another site or a file
+    body = f'<meta http-equiv=refresh content="0; url={html.escape(to)}">'.encode()
+    h.send_response(200)
     h.send_header('Set-Cookie', f'{name}={session()}; HttpOnly;' +
       (' Secure;' if h.server.tls else '') + f' SameSite=Strict; Path=/; Max-Age={MAX_AGE}')
-    h.send_header('Location', url.path + ('?' + rest if rest else ''))
-    h.send_header('Content-Length', '0')
+    h.send_header('Referrer-Policy', 'no-referrer')
+    h.send_header('Content-Type', 'text/html; charset=utf-8')
+    h.send_header('Content-Length', str(len(body)))
     h.end_headers()
+    h.wfile.write(body)
     return
   if given is None:
     bearer = h.headers.get('Authorization', '')

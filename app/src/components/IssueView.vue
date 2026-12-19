@@ -8,9 +8,10 @@
      fields, set here until Create. -->
 <script setup>
 import {computed, ref, watch, watchEffect} from 'vue'
+import {useCopy} from '../lib/clipboard.js'
 import {active, api, changes, draftDone, labelDefs, labelsOf, linkRefs, linkText, projectOptions, projects, repos,
   stateClass, stateText, titles, who, workText, PRIORITIES, RESOLUTIONS, SIZES} from '../lib/issues.js'
-import {openItem} from '../lib/layout.js'
+import {closeTab, openItem, tabOf} from '../lib/layout.js'
 import {itemOfUrl} from '../lib/files.js'
 import {newSession, nodes} from '../lib/store.js'
 import {confirm} from '../lib/dialog.js'
@@ -159,11 +160,8 @@ const page = computed(() => a.value.page?.url ?? a.value.page)
 const show = computed(() => page.value.replace(/#.*/, '') + '#jmpdsk=' + x.value.ref)
 const element = computed(() => a.value.role ? a.value.role + (a.value.name ? ` "${a.value.name}"` : '') :
   a.value.selector?.split(/[\s>+~]+/).at(-1).match(/^[a-z][\w-]*/i)?.[0])
-const copied = ref(false)
-const copy = () => navigator.clipboard.writeText(a.value.selector).then(() => {
-  copied.value = true
-  setTimeout(() => copied.value = false, 1500)
-})
+const {copied, copy: copyIt} = useCopy()
+const copy = () => copyIt(a.value.selector)
 
 // The thread: comments and open or answered questions are cards; other
 // events are log lines.  Field edits merge into one line for a run of them by
@@ -253,7 +251,12 @@ const reasons = RESOLUTIONS.map(v => ({v, t: 'Close as ' + v, n: REASONS[v][0], 
 const reason = ref('completed')
 const closeText = computed(() => comment.value.trim() ? 'Close with comment' :
   reason.value === 'completed' ? 'Close' : 'Close as ' + reason.value)
-const setState = async s => (await send())?.error || set(s)
+// Closing an issue closes its tab too, unless locked or alone in a browser tab
+async function setState(s) {
+  const e = (await send())?.error || (await set(s))?.error
+  const f = !e && s.state === 'closed' && !location.hash.startsWith('#view=') && tabOf('issue:' + props.id)
+  if (f && !f[1].locked) closeTab(...f)
+}
 </script>
 
 <template>
@@ -318,7 +321,7 @@ const setState = async s => (await send())?.error || set(s)
             <div v-if="hist === it.id" class="hist">
               <details v-for="v in versions(it)" :key="v.at"><summary><b>{{ v.author }}</b> ·
                 <span :title="date(v.at)">{{ when(v.at) }} ago</span></summary>
-                <div class="ag-out" v-html="md(v.text || '')"></div></details></div>
+                <div class="ag-out md" v-html="md(v.text || '')"></div></details></div>
             <div v-if="ed === it.id" class="cb pk">
               <PickList :p="bodyPk"/>
               <textarea :ref="setBodyTa" v-model="body" v-focus rows="10" @keydown.ctrl.enter="saveText" @keydown.esc="ed = null"></textarea>
@@ -326,7 +329,7 @@ const setState = async s => (await send())?.error || set(s)
                 <button class="ag-btn" @click="ed = null"><Icon n="x"/>Cancel</button>
                 <button class="ag-btn pri" :disabled="busy" @click="saveText"><Icon n="check"/>Save</button></div>
             </div>
-            <div v-else-if="it.e.kind === 'comment' && it.e.data.text" class="cb ag-out" v-html="md(it.e.data.text)"></div>
+            <div v-else-if="it.e.kind === 'comment' && it.e.data.text" class="cb ag-out md" v-html="md(it.e.data.text)"></div>
             <p v-else-if="it.e.kind === 'comment'" class="cb ag-mut">No description.</p>
             <div v-else class="cb"><Questions :key="it.id + ':' + !!it.answer" :input="it.e.data" :ask="askOf(it.answer)"
               :readonly="!asking(it)" :busy="busy" @submit="a => answer(it.e, a)"/></div>
@@ -439,7 +442,6 @@ a { color: var(--w-saas); }
   border-radius: 6px 6px 0 0; }
 .card-h .ag-icon { margin-left: auto; }
 .card-h .edited { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
-.ag-out :deep(img) { max-width: 100%; }
 .card-h .edited:hover { text-decoration: underline; }
 .hist { padding: 4px 12px; border-top: 1px solid var(--w-rule); background: var(--w-sunk); font-size: .82rem; }
 .hist summary { cursor: pointer; }

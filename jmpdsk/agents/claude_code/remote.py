@@ -14,7 +14,7 @@ kept in SETTINGS.  Agents start sessions too (spawn,
 jmpdsk session new) and wait for their replies.  A session forks just
 before one of its messages (branch), the original kept or archived.'''
 import asyncio, collections, glob, json, os, shutil, threading, time, uuid
-from . import key, limits, sessions
+from . import key, limits, login, sessions
 from ... import approvals, guide
 from ...core import bump, cond, read_json, trim
 
@@ -279,6 +279,7 @@ def done(sid):
   with cond:
     r = run(sid)
     r.update(running = False, partial = '', stopping = False, activity = None)
+    if account_of(sid) == 'subscription': login.result(r['error'])
     s = sessions.sessions.get(sid)
     if s:
       s['path'] = find_transcript(sid) or s['path']
@@ -427,9 +428,12 @@ def send(q):
     return enqueue(sid, prompt, turn_options(sid, s['cwd']))
 
 
-def path_for(cwd, sid):
+def slug(cwd):
   # Claude Code names the project folder after the directory
-  return os.path.join(sessions.PROJECTS, ''.join(c if c.isalnum() else '-' for c in cwd), sid + '.jsonl')
+  return ''.join(c if c.isalnum() else '-' for c in cwd)
+
+
+def path_for(cwd, sid): return os.path.join(sessions.PROJECTS, slug(cwd), sid + '.jsonl')
 
 
 def new(q):
@@ -646,6 +650,7 @@ def restore(q):
     if os.path.exists(path) or os.path.exists(path[:-6]):
       return 409, dict(error = 'The original path exists')
     move(a['path'], path)
+    own(sid)  # listed after a restart however old
     sessions.archive_info.pop(a['path'], None)
     s = sessions.session(sid, path, a['last'])
     s.update(started = a['started'], state = 'ended', keep = True, **sessions.context_of(path))

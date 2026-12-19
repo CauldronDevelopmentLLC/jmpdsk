@@ -18,3 +18,6 @@ in the workspace's `repos` key.
    on the listed sites.
 
 Reload open pages of a site after adding it.
+
+A `defaults.json` in this folder, e.g. `{"url": "http://localhost:8254", "token": "…"}`,
+replaces the built-in defaults; saved options still win.

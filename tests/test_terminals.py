@@ -1,11 +1,13 @@
-'Terminals (JD-56): output from an offset on /_events, the list, resize, exit code, restart in the last folder, rename, close'
+'''Terminals (JD-56): output from an offset on /_events, the list, resize, exit code, restart in the last folder,
+rename, close.  Configured ones (JD-72): saved, started again with jmpdsk with their id, folder and command.'''
 import base64, json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 
 tmp = tempfile.TemporaryDirectory()
 os.environ['JMPDSK_CONFIG'] = os.path.join(tmp.name, 'config')
 os.environ['SHELL'] = '/bin/sh'
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from jmpdsk import auth, terminals, workspace
+from jmpdsk import auth, issues, terminals, workspace
+from jmpdsk.core import read_json
 from jmpdsk.handler import Handler, Server
 
 
@@ -83,6 +85,39 @@ class Terminals(unittest.TestCase):
       if t.proc.poll() is not None: break
       time.sleep(.05)
     self.assertFalse(os.path.exists(f'/proc/{pid}'))
+
+  def test_configured(self):
+    tid = self.post('new')[1]['id']
+    self.assertEqual(self.post('configure', id = tid, cwd = 'nope', cmd = 'x')[0], 400)
+    self.assertEqual(self.post('configure', id = tid, name = ' dev ', cwd = 'sub', cmd = 'echo ran-$((6*7))'), (200, {}))
+    saved = lambda: read_json(os.path.join(issues.folder(), 'terminals.json'))
+    sub = os.path.join(workspace.folder, 'sub')
+    self.assertEqual(saved(), {tid: dict(name = 'dev', cwd = sub, cmd = 'echo ran-$((6*7))')})
+    self.assertEqual([x['conf'] for x in self.list()], [dict(cwd = sub, cmd = 'echo ran-$((6*7))')])
+    old = terminals.terms.pop(tid)  # jmpdsk restarts
+    old.hangup()
+    terminals.resume()
+    t = terminals.terms[tid]
+    self.assertEqual((t.name, t.started != old.started), ('dev', True))
+    out, _ = self.events(tid, 0, lambda o, e: b'ran-42\r\n' in o)
+    self.post('write', id = tid, data = 'cd ..; pwd; exit\n')
+    self.events(tid, len(out), lambda o, e: e.get('exit') is not None)
+    at = t.total
+    self.assertEqual(self.post('restart', id = tid), (200, {}))  # in its folder, the command again
+    self.post('write', id = tid, data = 'pwd\n')
+    self.events(tid, at, lambda o, e: b'ran-42\r\n' in o and b'/sub\r\n' in o)
+    sid = 'old-run'
+    with self.req('/_events?stream=' + sid) as r:  # another run's output: this one's from 0
+      self.post('watch', stream = sid, id = tid, at = 10 ** 6, started = old.started)
+      self.assertEqual(json.loads(next(l for l in r if l.startswith(b'data: '))[6:]),
+        dict(id = tid, exit = None, started = t.started))
+      self.assertEqual(json.loads(next(l for l in r if l.startswith(b'data: '))[6:])['at'], 0)
+    self.assertEqual(self.post('configure', id = tid), (200, {}))  # cleared
+    self.assertEqual((saved(), self.list()[0]['conf'], self.list()[0]['name']), ({}, None, 'dev'))
+    self.post('configure', id = tid, cwd = '', cmd = '')
+    self.assertEqual(list(saved()), [tid])
+    self.post('close', id = tid)
+    self.assertEqual(saved(), {})
 
 
 if __name__ == '__main__': unittest.main()

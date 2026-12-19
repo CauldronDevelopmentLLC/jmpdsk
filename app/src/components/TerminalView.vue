@@ -1,5 +1,5 @@
 <!-- A terminal tab (lib/terminal.js): its stored output, then the live stream
-     from where that ends.  zoom scales the font: CSS zoom breaks xterm's mouse math. -->
+     from where that ends, or a new run's from its start.  zoom scales the font: CSS zoom breaks xterm's mouse math. -->
 <script setup>
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {Terminal} from '@xterm/xterm'
@@ -38,10 +38,10 @@ onMounted(async () => {
   ro.observe(el.value)
   dark.addEventListener('change', retheme)
   if (el.value.checkVisibility({visibilityProperty: true})) term.focus()
-  const h = await history(props.id)
+  const data = await history(props.id)
   if (!live) return
-  write(h.data)
-  subscribe(props.id, h.at, (b, at) => {write(b); h.add(b, at)})
+  write(data)
+  subscribe(props.id, write, () => {term.reset(); resize(props.id, term.cols, term.rows)})
 })
 onBeforeUnmount(() => {
   live = false

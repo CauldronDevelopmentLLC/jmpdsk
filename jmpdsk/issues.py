@@ -5,7 +5,7 @@ The server is the only writer.  The workspace's repos are the top-level
 projects.  cli() is the client side: jmpdsk issue ...  See API.md and
 docs/issues.html.'''
 import argparse, base64, fcntl, json, os, re, sqlite3, sys, threading, time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from urllib.parse import quote, urlencode, urlparse
 from . import agents, client, workspace
 from .core import bump, cond, versions
@@ -60,6 +60,8 @@ LAST = '''(SELECT kind FROM events WHERE issue = i.id AND (kind IN ('work', 'rev
     json_extract(data, '$.old') = 'closed' OR kind = 'comment' AND author = 'owner') ORDER BY at DESC, id DESC
     LIMIT 1) AS last,
   EXISTS (SELECT 1 FROM events WHERE issue = i.id AND kind IN ('work', 'review')) AS worked'''
+# Row {}'s repo r, only one in the workspace: connect() clears a removed repo's prefix
+REPO = 'JOIN projects r ON r.key = {}.repo AND r.parent IS NULL AND r.prefix IS NOT NULL'
 STATUS = f'SELECT i.id, i.state, i.resolution, {LAST} FROM issues i'
 ISSUE = f'''SELECT i.*, p.key AS pkey, r.prefix, {LAST},
   (SELECT json_extract(data, '$.session') FROM events WHERE issue = i.id AND kind = 'work'
@@ -70,7 +72,7 @@ ISSUE = f'''SELECT i.*, p.key AS pkey, r.prefix, {LAST},
       json_extract(a.data, '$.question') = q.id)) AS questions,
   EXISTS (SELECT 1 FROM deps d JOIN issues x ON x.id = d.depends_on
     WHERE d.issue = i.id AND x.state != 'closed') AS blocked
-  FROM issues i JOIN projects p ON p.id = i.project JOIN projects r ON r.key = i.repo AND r.parent IS NULL'''
+  FROM issues i JOIN projects p ON p.id = i.project {REPO.format('i')}'''
 TREE = '''WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL
   SELECT p.id FROM projects p JOIN tree ON p.parent = tree.id) SELECT id FROM tree'''
 UP = '''WITH RECURSIVE up(id) AS (SELECT ? UNION
@@ -134,6 +136,7 @@ def connect():
   repos = workspace.repos
   if repos != synced:
     with tx():
+      db.execute('UPDATE projects SET prefix = NULL WHERE parent IS NULL')
       for k, v in repos.items():
         if db.execute('INSERT INTO projects(repo, key, title) VALUES(?, ?, ?) ON CONFLICT DO NOTHING',
           (k, k, k)).rowcount: define(k, LABELS)
@@ -226,8 +229,8 @@ def find(ref, code = 400, repo = None):
 
 def refs_of(sql, *args):
   'The refs of the issues whose ids sql selects.'
-  return [r[0] for r in db.execute("SELECT r.prefix || '-' || i.n FROM issues i JOIN projects r "
-    f'ON r.key = i.repo AND r.parent IS NULL WHERE i.id IN ({sql}) ORDER BY i.repo, i.n', args)]
+  return [r[0] for r in db.execute(f"SELECT r.prefix || '-' || i.n FROM issues i {REPO.format('i')} "
+    f'WHERE i.id IN ({sql}) ORDER BY i.repo, i.n', args)]
 
 
 def ref_of(i): return refs_of('?', i)[0] if i else None
@@ -237,8 +240,8 @@ def project(key, code = 400, repo = None):
   '''Project key: R/key in repo R (its key or prefix), else key in repo, else
   the only project with that key.'''
   r, _, k = key.rpartition('/')
-  rows = db.execute('SELECT p.*, r.prefix AS rprefix FROM projects p JOIN projects r ON r.key = p.repo AND '
-    "r.parent IS NULL WHERE p.key = ? AND ? IN ('', r.key, r.prefix)", (k, r)).fetchall()
+  rows = db.execute(f"SELECT p.*, r.prefix AS rprefix FROM projects p {REPO.format('p')} "
+    "WHERE p.key = ? AND ? IN ('', r.key, r.prefix)", (k, r)).fetchall()
   if len(rows) > 1: rows = [x for x in rows if x['repo'] == repo] or rows
   if not rows: raise Error(f'no project {key}', code)
   if len(rows) > 1: raise Error(f'project {key}: which one? ' + ', '.join(f'{x["rprefix"]}/{k}' for x in rows))
@@ -582,7 +585,7 @@ def shot(i, name, method, data, author = 'owner'):
 # Projects
 def projects():
   'Every project, flat, parents first, with counts that include subprojects.'
-  rows = db.execute('SELECT * FROM projects ORDER BY key').fetchall()
+  rows = db.execute(f"SELECT p.* FROM projects p {REPO.format('p')} ORDER BY p.key").fetchall()
   own, kids, keys, out = {}, {}, {r['id']: r['key'] for r in rows}, []
   for p, s, c in db.execute('SELECT project, state, count(*) FROM issues GROUP BY project, state'):
     own.setdefault(p, {})[s] = c
@@ -590,7 +593,8 @@ def projects():
 
   def walk(r):
     counts = {s: own.get(r['id'], {}).get(s, 0) for s in STATES}
-    p = dict(key = r['key'], repo = r['repo'], parent = keys.get(r['parent']), title = r['title'], body = r['body'],
+    p = dict(key = r['key'], repo = r['repo'], parent = keys.get(r['parent']), title = r['title'] or r['key'],
+      body = r['body'],
       doc = r['doc'], state = r['state'], next = r['next'], chart = loads(r['chart']), counts = counts)
     if r['parent'] is None: p.update(prefix = r['prefix'], sites = loads(r['sites']))
     out.append(p)
@@ -624,20 +628,36 @@ def new_project(d, repo = None):
   'Project d {key, parent, ...}, its parent found in repo: its id.  In a transaction.'
   if not d.get('key') or not d.get('parent'): raise Error('key and parent required')
   r = project(d['parent'], repo = repo)['repo']
-  pid = db.execute('INSERT INTO projects(repo, key, title) VALUES(?, ?, ?)', (r, d['key'], d['key'])).lastrowid
+  pid = db.execute('INSERT INTO projects(repo, key) VALUES(?, ?)', (r, d['key'])).lastrowid
   set_project(pid, d, True)
   return pid
 
 
-def project_request(key, d, repo):
+def delete_project(p, author):
+  "Project p gone, its issues and subprojects moved to its parent.  In a transaction."
+  if p['parent'] is None: raise Error("a repo: it is the workspace's")
+  up, t = db.execute('SELECT key FROM projects WHERE id = ?', (p['parent'],)).fetchone()[0], now()
+  for i, in db.execute('SELECT id FROM issues WHERE project = ?', (p['id'],)).fetchall():
+    try: edit(i, dict(project = p['repo'] + '/' + up), author, t)
+    except sqlite3.IntegrityError: raise Error(f'{ref_of(i)}: its key is taken in {up}')
+  db.execute('UPDATE projects SET parent = ? WHERE parent = ?', (p['parent'], p['id']))
+  db.execute('DELETE FROM projects WHERE id = ?', (p['id'],))
+
+
+def project_request(method, key, d, repo, author):
   '''POST /_issues/projects {project} (key None), PATCH /_issues/projects/<key>
-  {fields}; repo: the request's, where key and parent are found.'''
+  {fields}, DELETE it; repo: the request's, where key and parent are found.'''
+  p = key and project(key, 404, repo)
   try:
     with tx():
-      pid = project(key, 404, repo)['id'] if key else new_project(d, repo)
-      if key: set_project(pid, d)
+      if method == 'DELETE': delete_project(p, author)
+      elif key: set_project(p['id'], d)
+      else: p = dict(id = new_project(d, repo))
   except sqlite3.IntegrityError: raise Error('project key taken: ' + d['key'])
-  r = db.execute('SELECT repo, key FROM projects WHERE id = ?', (pid,)).fetchone()
+  if method == 'DELETE':
+    changed(project = p['key'], repo = p['repo'])
+    return {}
+  r = db.execute('SELECT repo, key FROM projects WHERE id = ?', (p['id'],)).fetchone()
   changed(project = r['key'], repo = r['repo'])
   return next(p for p in projects() if (p['repo'], p['key']) == tuple(r))
 
@@ -863,6 +883,134 @@ def import_gaps(data):
   return dict(projects = len(new), issues = n)
 
 
+# A repo's issues as one file: exported, imported as they were, or deleted
+FORMAT, FORMAT_VERSION = 'jmpdsk-issues', 1
+COLUMNS = ('n', 'key', 'title', 'body', 'priority', 'size', 'state', 'resolution', 'author', 'created', 'updated',
+  'closed')
+PROJECT_FIELDS = ('title', 'body', 'doc', 'state', 'next')
+IN_REPO = 'IN (SELECT id FROM issues WHERE repo = ?)'
+
+
+def dump(v): return None if v is None else json.dumps(v)
+
+
+def listed(r):
+  'The row of repo r (its key or prefix), listed in the workspace.'
+  row = db.execute('SELECT * FROM projects WHERE parent IS NULL AND prefix IS NOT NULL AND ? IN (key, prefix)',
+    (r,)).fetchone()
+  if not row: raise Error(f'no repo {r} in the workspace', 404)
+  return row
+
+
+def export(r):
+  '''GET /_issues/export?repo=: repo r's projects, labels and issues with
+  their threads and screenshots (base64).'''
+  r = listed(r)
+  repo, keys = r['key'], dict(db.execute('SELECT id, key FROM projects WHERE repo = ?', (r['key'],)).fetchall())
+
+  def image(i, name):
+    try:
+      with open(shot_file(i, name), 'rb') as f: return base64.b64encode(f.read()).decode()
+    except FileNotFoundError: return None
+
+  def issue(x):
+    i = x['id']
+    return dict({k: x[k] for k in COLUMNS}, project = keys[x['project']], labels = loads(x['labels']),
+      anchor = loads(x['anchor']), chart = loads(x['chart']),
+      parent = (refs_of('SELECT parent FROM issues WHERE id = ?', i) or [None])[0],
+      depends = refs_of('SELECT depends_on FROM deps WHERE issue = ?', i),
+      refs = [y[0] for y in db.execute('SELECT ref FROM refs WHERE issue = ? ORDER BY rowid', (i,))],
+      events = events(i), shots = [dict(name = n, created = c, data = image(i, n)) for n, c in
+        db.execute('SELECT name, created FROM shots WHERE issue = ? ORDER BY created, name', (i,)).fetchall()])
+
+  return dict(format = FORMAT, version = FORMAT_VERSION, repo = repo, prefix = r['prefix'], exported = now(),
+    projects = [dict({k: p[k] for k in PROJECT_FIELDS}, key = p['key'], parent = keys.get(p['parent']),
+      chart = loads(p['chart'])) for p in db.execute('SELECT * FROM projects WHERE repo = ? ORDER BY id', (repo,))],
+    labels = [dict(name = n, color = c, description = d) for n, c, d in
+      db.execute('SELECT name, color, description FROM labels WHERE repo = ? ORDER BY name', (repo,))],
+    issues = [issue(x) for x in db.execute('SELECT * FROM issues WHERE repo = ? ORDER BY n', (repo,)).fetchall()])
+
+
+def import_repo(d, into = None):
+  '''POST /_issues/import {an export}: its issues as they were (numbers,
+  threads, authors, times), into its repo, which has the same prefix and no
+  issues, in one transaction.  Links to issues not in it are dropped.
+  into: the repo it must be.'''
+  if d.get('format') != FORMAT: raise Error('not a file of jmpdsk issue export')
+  if d['version'] != FORMAT_VERSION: raise Error(f'version {d["version"]}: this jmpdsk reads {FORMAT_VERSION}')
+  r, pre = listed(d['repo']), d['prefix']
+  repo = r['key']
+  if repo != d['repo'] or into and repo_key(into) != repo: raise Error(f'the file has the issues of {d["repo"]}')
+  if r['prefix'] != pre: raise Error(f'{repo} has the prefix {r["prefix"]}, the file {pre}: change it to {pre} first')
+  if db.execute('SELECT 1 FROM issues WHERE repo = ?', (repo,)).fetchone():
+    raise Error(f'{repo} has issues: import into a repo with none')
+  ns = {x['n'] for x in d['issues']}
+  ours = lambda ref: (m := REF.match(ref)) and m[1] == pre and int(m[2]) in ns and int(m[2])
+  ids, pids, qs, files, dropped = {}, {}, {}, [], []  # ids: n: issue id; qs: question event id: new one
+  try:
+    with tx():
+      for p in d['projects']:
+        pids[p['key']] = db.execute(f'''INSERT INTO projects(repo, key, chart, {", ".join(PROJECT_FIELDS)})
+          VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo, key) DO UPDATE SET chart = excluded.chart,
+          {", ".join(f"{k} = excluded.{k}" for k in PROJECT_FIELDS)} RETURNING id''',
+          (repo, p['key'], dump(p['chart']), *[p[k] for k in PROJECT_FIELDS])).fetchone()[0]
+      for p in d['projects']:
+        if p['parent']: db.execute('UPDATE projects SET parent = ? WHERE id = ?', (pids[p['parent']], pids[p['key']]))
+      db.execute('DELETE FROM labels WHERE repo = ?', (repo,))
+      db.executemany('INSERT INTO labels VALUES(?, ?, ?, ?)', [(repo, x['name'], x['color'], x['description'])
+        for x in d['labels']])
+      for x in d['issues']:
+        ids[x['n']] = db.execute(f'INSERT INTO issues(repo, project, labels, anchor, chart, {", ".join(COLUMNS)}) '
+          f'VALUES({", ".join("?" * (5 + len(COLUMNS)))})', (repo, pids[x['project']], json.dumps(x['labels']),
+          dump(x['anchor']), dump(x['chart']), *[x[k] for k in COLUMNS])).lastrowid
+      for x in d['issues']:
+        i, ref = ids[x['n']], f'{pre}-{x["n"]}'
+        kept = lambda what, y: ours(y) or dropped.append(f'{ref} {what} {y}')
+        if x['parent'] and kept('parent', x['parent']):
+          db.execute('UPDATE issues SET parent = ? WHERE id = ?', (ids[ours(x['parent'])], i))
+        for y in x['depends']:
+          if kept('depends on', y): db.execute('INSERT INTO deps VALUES(?, ?)', (i, ids[ours(y)]))
+        for y in x['refs']:
+          if not REF.match(y) or kept('refs', y): db.execute('INSERT INTO refs VALUES(?, ?)', (i, y))
+        for e in x['events']:
+          data = dict(e['data'], question = qs[e['data']['question']]) if e['kind'] in ('answer', 'withdrawn') \
+            else e['data']
+          new = event(i, e['kind'], data, e['author'], e['at'])
+          if e['kind'] == 'question': qs[e['id']] = new
+        for s in x['shots']:
+          if not IMAGE.match(s['name']): raise Error(f'{ref}: image name {s["name"]}')
+          db.execute('INSERT INTO shots VALUES(?, ?, ?)', (i, s['name'], s['created']))
+          if s['data']:
+            files.append(shot_file(i, s['name']))
+            with open(files[-1], 'wb') as f: f.write(base64.b64decode(s['data']))
+        index(i)
+  except BaseException:
+    for f in files: os.remove(f)
+    raise
+  changed(project = repo, repo = repo)
+  return dict(repo = repo, issues = len(ids), events = sum(len(x['events']) for x in d['issues']), dropped = dropped)
+
+
+def delete_repo(r):
+  '''DELETE /_issues/repos/<repo>: its issues with their events, links and
+  screenshots, its projects and labels, gone for good; then the repo out of
+  the workspace file.'''
+  repo = repo_key(r)
+  n = db.execute('SELECT count(*) FROM issues WHERE repo = ?', (repo,)).fetchone()[0]
+  files = [shot_file(i, name) for i, name in db.execute(f'SELECT issue, name FROM shots WHERE issue {IN_REPO}', (repo,))]
+  with tx():
+    db.execute(f'UPDATE issues SET parent = NULL WHERE parent {IN_REPO} AND repo != ?', (repo, repo))
+    for t, c in ('events', 'issue'), ('refs', 'issue'), ('shots', 'issue'), ('deps', 'issue'), \
+        ('deps', 'depends_on'), ('search', 'rowid'):
+      db.execute(f'DELETE FROM {t} WHERE {c} {IN_REPO}', (repo,))
+    for t in 'issues', 'projects', 'labels': db.execute(f'DELETE FROM {t} WHERE repo = ?', (repo,))
+  for f in files:
+    with suppress(FileNotFoundError): os.remove(f)
+  workspace.remove_repo(dict(name = repo))  # 404 when removed already
+  changed(project = repo, repo = repo)
+  return dict(repo = repo, issues = n)
+
+
 def progress():
   '/_/progress.json built from the store, in the shape of the file it replaces.'
   with lock:
@@ -873,7 +1021,7 @@ def progress():
         WHERE kind != 'comment' OR prev = 'review' ORDER BY id DESC LIMIT 1) AS since,  -- a comment: sent back
       (SELECT json_extract(data, '$.text') FROM events WHERE issue = i.id AND kind = 'comment'
         ORDER BY id LIMIT 1) AS note
-      FROM issues i JOIN projects r ON r.key = i.repo AND r.parent IS NULL ORDER BY i.id''').fetchall()
+      FROM issues i {REPO.format('i')} ORDER BY i.id''').fetchall()
     deps = db.execute('SELECT issue, depends_on FROM deps ORDER BY rowid').fetchall()
     # A decision's doc: its first doc ref
     docs = dict(db.execute("SELECT issue, ref FROM refs WHERE ref LIKE '/%' ORDER BY rowid DESC"))
@@ -885,7 +1033,8 @@ def progress():
       elif asks.get(i, [0])[0] != d['question']: pass
       elif kind == 'answer': asks[i][2] = d
       else: del asks[i]
-    projects = db.execute('SELECT * FROM projects WHERE parent IS NOT NULL ORDER BY id').fetchall()
+    projects = db.execute(f"SELECT p.* FROM projects p {REPO.format('p')} WHERE p.parent IS NOT NULL "
+      'ORDER BY p.id').fetchall()
     st = {r['id']: status(r) for r in rows}
 
   byid, kids, items, edges, whens, out = {r['id']: r for r in rows}, {}, {}, {}, {}, {}
@@ -896,6 +1045,7 @@ def progress():
     if r['parent']: kids.setdefault(r['parent'], []).append(r)
     elif is_item(r): items.setdefault(r['project'], []).append(r)
   for i, on in deps:
+    if {i, on} - byid.keys(): continue  # in a removed repo
     a, b = byid[on], byid[i]
     if is_item(a) and is_item(b) and a['project'] == b['project']:
       edges.setdefault(a['project'], []).append([a['key'], b['key']])
@@ -930,7 +1080,7 @@ def progress():
     if r['id'] in whens: d['when'] = whens[r['id']]
     out.setdefault(docs[r['id']], []).append(common(r, d, False))
 
-  return dict(projects = [dict(id = p['key'], repo = p['repo'], title = p['title'],
+  return dict(projects = [dict(id = p['key'], repo = p['repo'], title = p['title'] or p['key'],
     **{k: p[k] for k in ('doc', 'next', 'state') if p[k]}, **loads(p['chart']) or {},
     items = [item(r) for r in items.get(p['id'], [])], **{'edges': edges[p['id']]} if p['id'] in edges else {})
     for p in projects], decisions = out)
@@ -953,13 +1103,18 @@ def request(method, path, q, data, session):
       connect()
       if parts[:1] == ['projects']:
         if n == 1 and m == 'GET': return 200, dict(projects = projects())
-        if n == 1 and m == 'POST': return 200, project_request(None, body()['project'], repo)
-        if n > 1 and m == 'PATCH': return 200, project_request('/'.join(parts[1:]), body(), repo)
+        if n == 1 and m == 'POST': return 200, project_request(m, None, body()['project'], repo, author)
+        if n > 1 and m in ('PATCH', 'DELETE'):
+          return 200, project_request(m, '/'.join(parts[1:]), body() if m == 'PATCH' else {}, repo, author)
       elif parts[:1] == ['labels']:
         if n == 1 and m == 'GET': return 200, labels(site_repo(q['site'][0]) if 'site' in q else repo)
         if n == 3 and m in ('PUT', 'DELETE'):
           return 200, label_request(m, parts[1], parts[2], body() if m == 'PUT' else {})
-      elif parts == ['import'] and m == 'POST': return 200, import_progress(body(), author)
+      elif parts == ['export'] and m == 'GET': return 200, export(q['repo'][0])
+      elif parts == ['import'] and m == 'POST':
+        d = body()
+        return 200, import_repo(d, repo) if d.get('format') == FORMAT or repo else import_progress(d, author)
+      elif parts[:1] == ['repos'] and n == 2 and m == 'DELETE': return 200, delete_repo(parts[1])
       elif parts == ['import', 'notes'] and m == 'POST': return 200, import_notes(body())
       elif parts == ['import', 'gaps'] and m == 'POST': return 200, import_gaps(body())
       elif parts == ['progress'] and m == 'GET': return 200, progress()
@@ -1064,13 +1219,17 @@ def cli(args):
   cm.add_argument('ref')
   cm.add_argument('text', help = '-: from stdin')
   cm.add_argument('--edit', type = int, metavar = 'ID', help = "replace comment ID's text (show lists the ids)")
-  pj = sub.add_parser('project', help = 'projects: list, new, set').add_subparsers(dest = 'pcmd', required = True)
+  pj = sub.add_parser('project', help = 'projects: list, new, set, delete').add_subparsers(dest = 'pcmd',
+    required = True)
   pj.add_parser('list', help = 'the tree with open counts').add_argument('repo', nargs = '?')
+  pj.add_parser('delete', help = 'its issues and subprojects go to its parent').add_argument('key')
   for name in ('new', 'set'):
     pp = pj.add_parser(name, help = 'a new project under --parent' if name == 'new' else "change a project's fields")
     pp.add_argument('key')
     if name == 'new': pp.add_argument('--parent', required = True, help = 'a repo or project key')
-    else: pp.add_argument('--parent')
+    else:
+      pp.add_argument('--parent')
+      pp.add_argument('--rename', help = 'a new key')
     for k in ('title', 'doc', 'next'): pp.add_argument('--' + k)
     pp.add_argument('--body', help = 'the description; -: from stdin')
     pp.add_argument('--state', choices = [s for s in PROJECT_STATES if s] + ['none'])
@@ -1099,7 +1258,10 @@ def cli(args):
   ak.add_argument('ref')
   ak.add_argument('questions', help = "AskUserQuestion's input: '{\"questions\": [...]}'; -: from stdin")
   ak.add_argument('--wait', action = 'store_true', help = 'until the owner answers')
-  sub.add_parser('import', help = "a progress.json's projects, items and decisions, once").add_argument('file')
+  sub.add_parser('export', help = "a repo's projects, labels and issues with their threads and screenshots: "
+    'JSON on stdout').add_argument('repo', help = 'its key or prefix')
+  sub.add_parser('import', help = "a file of export, into its repo, which has no issues; else a progress.json's "
+    'projects, items and decisions, once').add_argument('file')
   sub.add_parser('import-notes', help = 'the old notes and their screenshots, once').add_argument('path',
     help = 'a notes folder or its <site>.json')
   ig = sub.add_parser('import-gaps', help = "a ui-gaps.md's areas and items, once")
@@ -1128,16 +1290,22 @@ def cli(args):
         c = p['counts']
         print('  ' * k + f'{p["key"]}: {p["title"]} ({c["open"]} open)' +
           (f' [{p["state"]}]' if p['state'] else ''))
+  elif o.cmd == 'project' and o.pcmd == 'delete': call('DELETE', '/_issues/projects/' + quote(o.key))
   elif o.cmd == 'project':
     d = {k: getattr(o, k) for k in ('parent', 'title', 'doc', 'next', 'state') if getattr(o, k)}
     if o.body: d['body'] = stdin(o.body)
     if d.get('state') == 'none': d['state'] = None
     if o.pcmd == 'new': call('POST', '/_issues/projects', dict(project = dict(d, key = o.key)))
-    else: call('PATCH', '/_issues/projects/' + quote(o.key), d)
-    print(o.key)
+    else: call('PATCH', '/_issues/projects/' + quote(o.key), dict(d, key = o.rename) if o.rename else d)
+    print(o.rename or o.key)
+  elif o.cmd == 'export':
+    json.dump(call('GET', '/_issues/export?repo=' + quote(o.repo), None, 120), sys.stdout, ensure_ascii = False)
+    print()
   elif o.cmd == 'import':
-    with open(o.file) as f: n = call('POST', '/_issues/import', json.load(f))
-    print(f'{n["projects"]} projects, {n["issues"]} issues')
+    with open(o.file) as f: n = call('POST', '/_issues/import', json.load(f), 120)
+    if 'dropped' not in n: return print(f'{n["projects"]} projects, {n["issues"]} issues')
+    print(f'{n["repo"]}: {n["issues"]} issues, {n["events"]} events')
+    for x in n['dropped']: print('dropped: ' + x)
   elif o.cmd == 'import-notes':
     notes, shots = {}, {}
     for f in [o.path] if o.path.endswith('.json') else \

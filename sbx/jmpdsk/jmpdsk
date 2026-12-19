@@ -1,0 +1,9 @@
+#!/bin/sh
+# jmpdsk, for the server and its agents and terminals: the installed one, or
+# in dev mode (~/.config/jmpdsk/dev exists) the source in ~/projects/jmpdsk,
+# with the installed one's dependencies
+src=~/projects/jmpdsk
+if [ -e ~/.config/jmpdsk/dev ] && [ -e "$src/jmpdsk/__main__.py" ]; then
+  PYTHONPATH=$src:/opt/jmpdsk/lib exec python3 -m jmpdsk "$@"
+fi
+PYTHONPATH=/opt/jmpdsk/lib exec python3 -m jmpdsk "$@"

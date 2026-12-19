@@ -1,0 +1,462 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Project map research</title>
+<link rel="stylesheet" href="/_/widgets.css">
+<script src="/_/widgets.js"></script>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Same tokens as docs/issues.html and camotics-online/docs/send-to-controller.html */
+:root {
+  --bg: #f2f4f6;
+  --surface: #ffffff;
+  --sunk: #e8ecf0;
+  --ink: #151a20;
+  --muted: #56616d;
+  --rule: #d3d9e0;
+
+  /* Layers */
+  --c-saas: #2360b4;    /* JmpSaaS engine */
+  --c-app: #c45a0e;     /* CAMotics Online app */
+  --c-worker: #7044b5;  /* camotics worker */
+  --c-cbang: #2f7480;   /* cbang */
+  --c-store: #8a6a12;   /* storage */
+  --c-ext: #6f7780;     /* external services */
+  --c-sbx: #a8325a;     /* sbx sandbox */
+
+  --t-saas: color-mix(in srgb, var(--c-saas) 11%, var(--surface));
+  --t-app: color-mix(in srgb, var(--c-app) 11%, var(--surface));
+  --t-worker: color-mix(in srgb, var(--c-worker) 11%, var(--surface));
+  --t-cbang: color-mix(in srgb, var(--c-cbang) 11%, var(--surface));
+  --t-store: color-mix(in srgb, var(--c-store) 11%, var(--surface));
+  --t-ext: color-mix(in srgb, var(--c-ext) 9%, var(--surface));
+  --t-sbx: color-mix(in srgb, var(--c-sbx) 10%, var(--surface));
+
+  --ok: #1f7a4a;
+  --warn: #a86a00;
+
+  --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.125rem;
+  --step-2: 1.5rem;
+  --step-3: 2.25rem;
+  --step-4: 3.25rem;
+
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1317;
+    --surface: #171c22;
+    --sunk: #0b0e12;
+    --ink: #e3e8ed;
+    --muted: #98a3af;
+    --rule: #2a323b;
+    --c-saas: #6ea2f2;
+    --c-app: #f0964d;
+    --c-worker: #ad8bf0;
+    --c-cbang: #6fbcc6;
+    --c-store: #d4b45a;
+    --c-ext: #9aa2ab;
+    --c-sbx: #ec7fa0;
+    --ok: #5cc48a;
+    --warn: #e2b04a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1317;
+  --surface: #171c22;
+  --sunk: #0b0e12;
+  --ink: #e3e8ed;
+  --muted: #98a3af;
+  --rule: #2a323b;
+  --c-saas: #6ea2f2;
+  --c-app: #f0964d;
+  --c-worker: #ad8bf0;
+  --c-cbang: #6fbcc6;
+  --c-store: #d4b45a;
+  --c-ext: #9aa2ab;
+  --c-sbx: #ec7fa0;
+  --ok: #5cc48a;
+  --warn: #e2b04a;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--step-0)/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 10;
+  background: var(--bg);
+}
+
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.1; margin: 0; }
+h1 { font-size: var(--step-4); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: var(--step-3); font-weight: 600; }
+h3 { font-size: var(--step-2); font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+code, kbd { font-family: var(--font-mono); font-size: 0.88em; }
+:not(pre) > code { background: var(--sunk); padding: 0.1em 0.35em; border-radius: 4px; }
+a { color: var(--c-saas); }
+:focus-visible { outline: 2px solid var(--c-app); outline-offset: 2px; }
+
+.eyebrow {
+  font: 600 var(--step--1)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+/* Tables */
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: var(--step--1); }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+th {
+  font: 600 var(--step--1)/1.2 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+/* This page: one column, headings spaced as sections */
+body { max-width: 1072px; margin: 0 auto; padding-bottom: 96px; }
+h1 { margin: 48px 0 12px; }
+h2 { margin: 64px 0 16px; padding-top: 14px; border-top: 2px solid var(--ink); }
+h3 { margin: 28px 0 10px; }
+p, li { max-width: 78ch; }
+p { margin: 0 0 12px; }
+td:first-child { font-weight: 600; }
+ol.decisions > li { margin-bottom: 12px; }
+.rec { display: block; margin-top: 2px; color: var(--muted); }
+.rec::before { content: "Recommend: "; font-weight: 600; color: var(--ink); }
+</style>
+
+<nav data-toc></nav>
+
+<h1>Project map research (JD-62)</h1>
+<p>A zoomable, always-current map of a workspace's code, linked to issues,
+docs and live agents. This page surveys papers and tools and proposes an
+approach. No code yet.</p>
+
+<h2>Status</h2>
+<div class="owner-summary">
+<ul>
+<li>Research is done. The survey, a proposed layout and the data sources are below.</li>
+<li>Proposal: a 2D map laid out from the file tree with a stable, order-keeping layout.</li>
+<li>Dependencies, co-change, issues and agents are overlays on that fixed base.</li>
+<li>Next step: a throwaway prototype on jmpdsk and camotics-online to test stability.</li>
+<li class="decide">Waiting on you: the open questions under Decisions.</li>
+</ul>
+</div>
+
+<h2>Decisions</h2>
+<ol class="decisions">
+<li><b>What decides where code sits on the map?</b>
+  Options: the file tree; the dependency graph; vocabulary similarity (Codemap).
+  <span class="rec">The file tree. It is the only option that is deterministic,
+  cheap and stable. It also makes bad file layout visible, which you want.
+  Dependencies and co-change go on top as edges.</span></li>
+<li><b>2D or 3D?</b>
+  <span class="rec">2D with deep zoom first. Height can come later as a view
+  mode. 3D hides things behind other things, makes labels hard and needs
+  camera controls. Color, size and labels carry most of what you listed.</span></li>
+<li><b>One map per repo, or one for the whole workspace?</b>
+  <span class="rec">The workspace, with each repo as an island. Code moves
+  between repos (the camotics-online editor moved to camotics), and
+  issues already span repos.</span></li>
+<li><b>How do we keep generated and data files from dominating?</b>
+  Golden G-code files are most of camotics-online's lines.
+  <span class="rec">Classify them automatically (git attributes, file types,
+  known folders), draw them flat and gray, and allow an optional ignore
+  list in the workspace file.</span></li>
+<li><b>How should shared UI components that are scattered show up?</b>
+  <span class="rec">Do not move them. Keep the file-tree position and add a
+  "shared" view that highlights files with many importers. A shared component
+  in a feature folder then shows as a hot cell in the wrong place.</span></li>
+<li><b>How do we get dependencies?</b>
+  Options: our own import scanner; dependency-cruiser or madge; a language server.
+  <span class="rec">Our own small scanner for Python imports, JS/Vue imports and
+  C++ includes. It keeps jmpdsk free of Node tooling and covers both
+  example repos.</span></li>
+</ol>
+
+<hr class="agent-divider">
+
+<h2>Design</h2>
+
+<h3>Survey</h3>
+<p>How each tool lays out code, what it encodes and how it stays current.</p>
+<div class="scroll">
+<table>
+<tr><th>Tool / paper</th><th>Layout</th><th>Size, complexity</th><th>Churn, history</th>
+<th>Coupling, modularity</th><th>Sync</th><th>Form</th></tr>
+<tr><td>CodeCity (Wettel, Lanza 2007-11)</td>
+<td>Package tree as nested districts, rectangle packing. Classes are buildings.</td>
+<td>Building height = methods, base = attributes.</td>
+<td>Age maps and "time travel" over versions. The layout uses all versions at once so buildings keep their place.</td>
+<td>No dependency edges. Design flaws (god classes) as color.</td>
+<td>Batch import of a model (Moose/FAMIX).</td>
+<td>3D, color, few labels.</td></tr>
+<tr><td>Software Cartography / Codemap (Kuhn et al. 2008-10)</td>
+<td>Semantic: vocabulary (LSI) reduced to 2D by MDS. No hierarchy.</td>
+<td>Hill height = lines of code, drawn as terrain with contour lines.</td>
+<td>Thematic overlays on a fixed map. Vocabulary changes slowly, so the map is fairly stable.</td>
+<td>Call and dependency arrows as an overlay.</td>
+<td>Eclipse plugin, recomputed in the IDE.</td>
+<td>2D terrain, labels on hills.</td></tr>
+<tr><td>SeeSoft (Eick et al. 1992)</td>
+<td>One column per file, one pixel row per line.</td>
+<td>Column length = lines.</td>
+<td>Line color = age, author or bug fix.</td>
+<td>None.</td>
+<td>Batch from version control.</td>
+<td>2D, color only.</td></tr>
+<tr><td>Treemaps (Shneiderman 1992; squarified, Bruls 2000; cushion, van Wijk 1999)</td>
+<td>File tree as nested rectangles.</td>
+<td>Area = a size metric.</td>
+<td>Color can show churn. Squarified layouts jump when sizes change.</td>
+<td>None by default. Hierarchical edge bundling (Holten 2006) adds edges.</td>
+<td>Any.</td>
+<td>2D, color, labels in big cells.</td></tr>
+<tr><td>Voronoi treemaps (Balzer, Deussen, Lewerentz 2005)</td>
+<td>File tree as nested polygons.</td>
+<td>Area = metric. Organic, easy to tell levels apart.</td>
+<td>Plain version unstable. Hahn et al. 2014 add stable updates.</td>
+<td>Paired with hierarchical graphs in the same group's work.</td>
+<td>Batch.</td>
+<td>2D, color.</td></tr>
+<tr><td>CodeScene (Tornhill)</td>
+<td>File tree as circle packing.</td>
+<td>Circle size = lines. Code health score per file.</td>
+<td>Hotspots: color = change frequency. X-Ray down to functions.</td>
+<td>Change coupling: files changed in the same commits, also across repos and teams.</td>
+<td>Analyzes git on a schedule or per pull request.</td>
+<td>2D, color, hover labels.</td></tr>
+<tr><td>Gource</td>
+<td>File tree as a force-directed tree that grows.</td>
+<td>None.</td>
+<td>Animated replay of commits. Authors fly to the files they touch.</td>
+<td>None.</td>
+<td>Reads git log.</td>
+<td>2D animation. Layout moves constantly.</td></tr>
+<tr><td>CodeCharta (MaibornWolff)</td>
+<td>File tree as treemap or street layouts.</td>
+<td>Area, height and color each pick a metric (lines, complexity).</td>
+<td>Git log parser gives churn, authors, age. Delta view of two maps.</td>
+<td>Edge metrics, e.g. temporal coupling from CodeMaat.</td>
+<td><code>ccsh</code> CLI in CI writes <code>cc.json</code>; the web viewer loads it.</td>
+<td>3D, color, labels.</td></tr>
+<tr><td>Sourcetrail (archived 2021)</td>
+<td>Symbol graph around one selected symbol, beside the code.</td>
+<td>None.</td>
+<td>None.</td>
+<td>Calls, uses and inheritance, exact.</td>
+<td>Re-index on demand.</td>
+<td>2D graph. Not a whole-project map.</td></tr>
+<tr><td>dependency-cruiser</td>
+<td>Graphviz of modules; <code>archi</code> and <code>ddot</code> fold into folders.</td>
+<td>None.</td>
+<td>None.</td>
+<td>Rules: no cycles, no orphans, forbidden paths. Fails CI on violations.</td>
+<td>CLI in CI.</td>
+<td>2D static graph.</td></tr>
+<tr><td>madge</td>
+<td>Graphviz of JS module imports.</td>
+<td>None.</td>
+<td>None.</td>
+<td>Finds circular imports and orphans.</td>
+<td>CLI.</td>
+<td>2D static graph.</td></tr>
+<tr><td>Structure101 (now Sonar)</td>
+<td>Levelized structure map: containers in layers, dependencies point down.</td>
+<td>"Fat": containers with too much in them.</td>
+<td>Trend of tangle and fat over time.</td>
+<td>"Tangles" (cycles) and upward dependencies stand out. Architecture rules.</td>
+<td>Build-time analysis.</td>
+<td>2D boxes, color.</td></tr>
+<tr><td>EvoStreets (Steinbrückner, Lewerentz 2010-13)</td>
+<td>File tree as streets; branches added in time order.</td>
+<td>Building size = metric.</td>
+<td>History drawn in: older code sits nearer the main street. Very stable.</td>
+<td>Overlays.</td>
+<td>Batch over the history.</td>
+<td>2.5D, color.</td></tr>
+<tr><td>Islands, solar systems, galaxies (IslandViz 2018; Graham et al. 2004)</td>
+<td>Modules as islands or star systems, packages as regions.</td>
+<td>Building or planet size.</td>
+<td>Little. IslandViz history was a later extension.</td>
+<td>IslandViz: dependency arcs between island ports.</td>
+<td>JSON import.</td>
+<td>3D or VR, with a 2D web view for IslandViz.</td></tr>
+</table>
+</div>
+
+<h3>Layout stability research</h3>
+<ul>
+<li>Squarified treemaps optimize shape and jump on small changes.
+  Ordered and strip layouts keep order but get thin cells.</li>
+<li>Hilbert and Moore treemaps (Tak, Cockburn 2013) lay children along a
+  space-filling curve in a fixed order. They score well on stability and
+  define a "location drift" metric we can reuse.</li>
+<li>Stable treemaps via local moves (Sondag et al. 2018) and the comparison
+  by Vernier et al. (2020) show the trade between shape and stability, and
+  that results depend on the data.</li>
+<li>GosperMap (Auber et al. 2013) gives nested map-like regions from a
+  Gosper curve, keeping sibling order. It looks like a map of countries.</li>
+<li>Stable Voronoi treemaps (Hahn et al. 2014) seed each cell from its old
+  position.</li>
+<li>Codemap and CodeCity take a different route: they make the layout from
+  something that changes slowly (vocabulary, or all versions at once).</li>
+</ul>
+
+<h3>What to borrow</h3>
+<ul>
+<li>CodeCharta: one map, with a picker for what area, height and color mean.</li>
+<li>CodeScene: hotspots (size x change rate) and change coupling from git.</li>
+<li>Structure101 and dependency-cruiser: fold imports to folder level, show
+  cycles and upward edges in red.</li>
+<li>Holten: bundle edges along the tree so many edges stay readable.</li>
+<li>Codemap: map-like look, labels on regions, overlays on a fixed base.</li>
+<li>Tak and Cockburn, EvoStreets: keep sibling order fixed so new files
+  only disturb their neighbors.</li>
+<li>Gource: show who is working where, live.</li>
+</ul>
+
+<h3>Recommended approach</h3>
+<ol>
+<li><b>Base layout from the file tree.</b> Workspace, then repo islands,
+  then folders, then files. A pure function of <code>git ls-files</code> and
+  file sizes. Nothing is stored, so nothing drifts from the code.</li>
+<li><b>Stable, order-keeping layout.</b> Siblings in path order along a
+  Hilbert or Moore curve. Area from damped lines (e.g. the square root),
+  so a file growing does not push its region around much.</li>
+<li><b>Deep zoom.</b> Far out: repo and top-folder names. Closer: folders
+  and file names. Closest: a SeeSoft-style strip of lines, or the file itself.</li>
+<li><b>Views, not separate maps.</b> Same positions; only color, outline,
+  height and edges change:
+  <ul>
+  <li>Size: area plus a strong outline above a line threshold. Large files stand out.</li>
+  <li>Churn: hotspots over a chosen time window, with a time slider.</li>
+  <li>Dependencies: folder-level imports, bundled. Cycles and edges into
+    the wrong layer in red. A tidy codebase shows few short edges; spaghetti
+    shows many long crossing ones.</li>
+  <li>Change coupling: files that change together across folders. Hidden
+    coupling shows as edges between distant regions.</li>
+  <li>Shared: fan-in (importer count). Scattered shared components light up.</li>
+  <li>Issues: cells with open issues, colored by state; click lists them.</li>
+  <li>Agents: cells live agents read or edit, with a badge linking to the session.</li>
+  </ul></li>
+<li><b>Separation of concerns</b> is read off the dependency view: how many
+  edges leave each folder, cycles between folders, and whether UI code
+  imports server code.</li>
+<li><b>Refresh</b> on file change and on git HEAD change. Cache per git blob
+  hash, so a rebuild only rescans changed files.</li>
+</ol>
+
+<h3>Data sources in jmpdsk</h3>
+<ul>
+<li>Files: jmpdsk already walks and watches repo files,
+  <code>jmpdsk/jmpdsk/files.py:17-73</code>. Workspace repos come from the
+  workspace file.</li>
+<li>Size and churn: <code>git ls-files</code>, line counts,
+  <code>git log --numstat --follow</code> for churn and co-change.</li>
+<li>Issues: <code>refs</code> (<code>repo/path:10</code> form),
+  <code>anchor.file</code> and <code>anchor.components</code> from the page
+  probe (<code>jmpdsk/extension/probe.js</code>), and file paths in bodies
+  and comments. Store: <code>jmpdsk/jmpdsk/issues.py:19-50</code>.</li>
+<li>Issue to session: the <code>work</code> event records the session
+  (<code>jmpdsk/API.md:386</code>).</li>
+<li>Live agents: each tool call's input, including <code>file_path</code>,
+  passes through <code>jmpdsk/jmpdsk/agents/claude_code/remote.py:195</code>.
+  Transcripts hold past calls; sessions know their cwd
+  (<code>jmpdsk/jmpdsk/agents/claude_code/sessions.py:16-36</code>).
+  Nothing keeps a per-session file list yet.</li>
+<li>Docs: HTML files in the tree; code paths named in them become links
+  between doc cells and code cells.</li>
+</ul>
+
+<h3>Example targets, measured</h3>
+<ul>
+<li><b>jmpdsk:</b> 188 files, 24 commits. Largest source:
+  <code>jmpdsk/jmpdsk/issues.py</code> (1185 lines),
+  <code>jmpdsk/widgets/agents.js</code> (927),
+  <code>jmpdsk/jmpdsk/agents/claude_code/remote.py</code> (700). History is
+  too short for churn to mean much; agent edits will say more.</li>
+<li><b>camotics-online:</b> 487 files, 655 commits. Golden G-code in
+  <code>tests/cam</code> is about 99k lines (one file is 65k). Without
+  classification the map would be mostly test data.</li>
+<li>Most-changed paths include files that no longer exist:
+  <code>RunPanel.vue</code> and <code>ViewerPane.vue</code> moved to the
+  camotics repo in cd27790. Churn must follow renames and be shown only
+  on living files.</li>
+<li><code>web/app/pages/projects/[id].vue</code> changed 118 times and is
+  now 46 lines. Churn and size are different stories; both views are needed.</li>
+<li>Top co-change partner of <code>[id].vue</code> is
+  <code>web/test/e2e/workspace.e2e.mjs</code> (45 commits). Code-to-test
+  coupling is expected and should be dimmed.</li>
+<li>Shared UI in camotics-online sits in <code>web/app/components</code>
+  with <code>equipment/</code> and <code>site/</code> subfolders, so the
+  file-tree layout already groups it.</li>
+</ul>
+
+<h2>Risks</h2>
+<ul>
+<li>Any layout that depends on sizes moves a little. We need a drift
+  metric and a test that replays git history.</li>
+<li>Import scanning is approximate: dynamic imports, Nuxt auto-imports and
+  Vue components used by tag name will be missed without extra rules.</li>
+<li>Line count is a weak complexity measure. It is fine to start.</li>
+<li>Large repos: rendering tens of thousands of cells needs canvas or
+  WebGL, not SVG.</li>
+<li>Cross-repo moves break git history; linking them needs a heuristic.</li>
+<li>A map that is pretty but not used. The prototype should be tried on
+  real tasks (find an issue's code, see what agents touch) before polishing.</li>
+</ul>
+
+<h2>References</h2>
+<ul>
+<li>Wettel, Lanza. <a href="https://www.si.usi.ch/assets/publications/conf/vissoft/vissoft2007/WettelL07.pdf">Visualizing software systems as cities</a>, VISSOFT 2007;
+  <a href="https://wettel.github.io/download/Wettel08a-icse-tooldemo.pdf">CodeCity tool demo</a>, ICSE 2008;
+  <a href="https://www.inf.unibz.it/~rrobbes/p/ICSE2011-codecity.pdf">controlled experiment</a>, ICSE 2011.</li>
+<li>Kuhn, Loretan, Nierstrasz. <a href="https://arxiv.org/pdf/1209.5490">Consistent layout for thematic software maps</a>, WCRE 2008.
+  Kuhn et al. Software Cartography, JSME 22(3), 2010, doi:10.1002/smr.414.</li>
+<li>Eick, Steffen, Sumner. SeeSoft, IEEE TSE 18(11), 1992.</li>
+<li><a href="https://en.wikipedia.org/wiki/Treemapping">Treemapping overview</a> (Shneiderman; squarified; cushion).</li>
+<li>Balzer, Deussen, Lewerentz. <a href="https://graphics.uni-konstanz.de/publikationen/Balzer2005VoronoiTreemapsVisualization/index.html">Voronoi treemaps for the visualization of software metrics</a>, SoftVis 2005.</li>
+<li>Hahn et al. <a href="https://www.scitepress.org/Papers/2014/46862/46862.pdf">Stable layout of Voronoi treemaps</a>, IVAPP 2014.</li>
+<li>Tak, Cockburn. <a href="https://researchr.org/publication/TakC13">Enhanced spatial stability with Hilbert and Moore treemaps</a>, TVCG 2013.</li>
+<li>Sondag, Speckmann, Verbeek. Stable treemaps via local moves, TVCG 2018.
+  Vernier et al. <a href="https://webspace.science.uu.nl/~telea001/uploads/PAPERS/EuroVis20/paper2.pdf">Quantitative comparison of time-dependent treemaps</a>, EuroVis 2020.</li>
+<li>Auber et al. <a href="https://esploro.umontpellier.fr/esploro/outputs/journalArticle/GosperMap-Using-a-Gosper-Curve-for/9935624009311">GosperMap</a>, TVCG 2013.</li>
+<li>Steinbrückner, Lewerentz. Understanding software evolution with software cities, Information Visualization 12(2), 2013 (EvoStreets).</li>
+<li>Holten. Hierarchical edge bundles, TVCG 2006.</li>
+<li>CodeScene <a href="https://docs.enterprise.codescene.io/versions/6.3.3/guides/technical/hotspots.html">hotspots</a> and
+  <a href="https://codescene.ta.philips.com/docs/guides/technical/change-coupling.html">change coupling</a>.
+  Tornhill, Your Code as a Crime Scene.</li>
+<li><a href="https://gource.io/">Gource</a>.</li>
+<li><a href="https://github.com/maibornwolff/codecharta">CodeCharta</a>,
+  <a href="https://maibornwolff.github.io/codecharta/docs/parser/git-log">git log parser</a>.</li>
+<li><a href="https://github.com/CoatiSoftware/Sourcetrail">Sourcetrail</a> (archived).</li>
+<li><a href="https://github.com/sverweij/dependency-cruiser">dependency-cruiser</a>,
+  <a href="https://github.com/pahen/madge">madge</a>.</li>
+<li><a href="https://docs.sonarsource.com/sonarqube-community-build/extension-guide/structure-101">Structure101 at Sonar</a>.</li>
+<li>Schreiber, Misiak. <a href="https://elib.dlr.de/123313">Visualizing software architectures in VR with an island metaphor</a>, 2018;
+  <a href="https://github.com/DLR-SC/island-viz">IslandViz</a>.</li>
+<li>Graham, Yang, Berrigan. <a href="https://researchr.org/publication/GrahamYB04">A solar system metaphor for 3D visualisation of OO software metrics</a>, InVis.au 2004.</li>
+</ul>

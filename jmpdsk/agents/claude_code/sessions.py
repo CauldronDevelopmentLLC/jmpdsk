@@ -7,9 +7,11 @@ import glob, json, os, time
 from . import remote, timers
 from ... import approvals
 from ...core import DAY, read_json, trim
+from ...map import links
 
 PROJECTS = os.path.realpath(os.path.expanduser('~/.claude/projects'))
 ARCHIVE = os.path.realpath(os.path.expanduser('~/.claude/archive'))
+TOUCH = dict(Read = 'read', Grep = 'read', Edit = 'edit', MultiEdit = 'edit', Write = 'edit', NotebookEdit = 'edit')
 sessions, repos = {}, {}
 
 
@@ -27,8 +29,9 @@ def tail_info(path):
   info = {}
   try:
     with open(path, 'rb') as f:
-      f.seek(max(0, os.path.getsize(path) - 262144))
-      lines = f.read().split(b'\n')[1:]
+      at = max(0, os.path.getsize(path) - 262144)
+      f.seek(at)
+      lines = f.read().split(b'\n')[bool(at):]  # the first may be partial
   except OSError: lines = []
   for line in reversed(lines):
     try: r = json.loads(line)
@@ -156,6 +159,9 @@ def on_hook(e):
     x['tool'] = dict(name = e.get('tool_name'), input = trim(e.get('tool_input')))
   if ev == 'PostToolUse':
     timers.on_tool(s['timers'], e.get('tool_name'), e.get('tool_input'), e.get('tool_response'), t)
+    kind, inp = TOUCH.get(e.get('tool_name')), e.get('tool_input') or {}
+    p = kind and (inp.get('file_path') or inp.get('notebook_path') or inp.get('path'))
+    if p: links.touched(s, p, kind, t)  # the file a tool read or edited, for the map
   if aid:
     x['finished'] = ev == 'SubagentStop'
     if ev == 'SubagentStart': x['type'] = e.get('agent_type') or x['type']

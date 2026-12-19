@@ -1,13 +1,14 @@
 // The whole layout, remembered in this browser: left panel, tree expansion,
 // tab groups with their tabs, locks and sizes.  A tab shows one item: an
-// agent or session id, "timers:<session id>" or "file:<repo>/<path>" (any
-// #L10-L20 lines are a place in the same item); null when empty.
+// agent or session id, "timers:<session id>", "dir:<repo>/<path>" or
+// "file:<repo>/<path>" (any #L10-L20 lines are a place in the same item);
+// null when empty.
 // A tab's home is the group it was opened in or last dragged to.
 import {reactive, watch} from 'vue'
 
 const KEY = 'jmpdsk-layout'
 const group = () => ({tabs: [], sel: null, size: 1})
-const fresh = () => ({left: 288, open: {agents: true, docs: true}, hideDone: false,
+const fresh = () => ({left: 288, open: {agents: true, docs: true}, hideDone: true,
   groups: [group()], active: 0, next: 1})
 
 function load() {
@@ -24,9 +25,13 @@ watch(layout, () => localStorage.setItem(KEY, JSON.stringify(layout)), {deep: tr
 
 export const selTab = g => g.tabs.find(t => t.id === g.sel)
 
+// A group's hist: its tabs' ids, last selected last, so closing one goes
+// back to where the owner was
 export function select(gi, t) {
+  const g = layout.groups[gi]
   layout.active = gi
-  layout.groups[gi].sel = t.id
+  g.sel = t.id
+  g.hist = [...(g.hist || []).filter(id => id !== t.id), t.id].slice(-50)
 }
 
 export function addTab(gi, item) {
@@ -39,7 +44,10 @@ export function addTab(gi, item) {
 export function closeTab(gi, t) {
   const g = layout.groups[gi], i = g.tabs.indexOf(t)
   g.tabs.splice(i, 1)
-  if (g.sel === t.id) g.sel = g.tabs[Math.min(i, g.tabs.length - 1)]?.id ?? null
+  g.hist = g.hist?.filter(id => id !== t.id)
+  if (g.sel !== t.id) return
+  const back = g.hist?.findLast(id => g.tabs.some(x => x.id === id))
+  g.sel = back ?? g.tabs[Math.min(i, g.tabs.length - 1)]?.id ?? null
 }
 
 // Move a tab to group toGi, before tab beforeId (else at the end)

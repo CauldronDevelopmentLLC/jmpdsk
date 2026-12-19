@@ -48,7 +48,8 @@ class Files(unittest.TestCase):
   def listing(self, q): return json.loads(self.get('/_files?' + q)[2])
 
   def test_repos(self):
-    self.assertEqual(workspace.workspace()['repos'], [dict(key = 'repo'), dict(key = 'plain')])
+    self.assertEqual(workspace.workspace()['repos'], [dict(key = 'repo', prefix = 'R', sites = []),
+      dict(key = 'plain', prefix = 'P', sites = [])])
     self.assertEqual(workspace.repos['plain'], dict(prefix = 'P', sites = []))
     self.assertEqual(workspace.initials('camotics-online'), 'CO')
     old = workspace.path
@@ -68,6 +69,13 @@ class Files(unittest.TestCase):
     self.assertFalse([f for f in every if f.startswith('.git/')])
     self.assertEqual(self.listing('repo=plain')['files'], ['b.c'])  # not git: walked
     self.assertEqual(self.get('/_files?repo=nope')[0], 404)
+
+  def test_stats(self):
+    st = self.listing('repo=repo&dir=.')['stats']
+    self.assertEqual(st['a.py'][0], 1)
+    self.assertNotIn('link.txt', st)  # outside the repo
+    self.assertEqual(sorted(self.listing('repo=repo&dir=docs')['stats']), ['plan.html', 'x.html'])
+    for d in ['..', '.git', 'nope']: self.assertEqual(self.get('/_files?repo=repo&dir=' + d)[0], 404, d)
 
   def test_file(self):
     code, hs, body = self.get('/repo/a.py')
@@ -104,6 +112,16 @@ class Files(unittest.TestCase):
         (b'PEM', f'attachment; filename="jmpdsk-{self.server.server_address[1]}.crt"'))
     with self.assertRaises(urllib.error.HTTPError) as e: urllib.request.urlopen(url + '/_workspace')
     self.assertEqual(e.exception.code, 401)
+
+  def test_login(self):
+    # ?token= sets the cookie and moves, by a page of its own, to the URL
+    # without the token, on this server only
+    url = f'http://127.0.0.1:{self.server.server_address[1]}'
+    with urllib.request.urlopen(f'{url}//other.host/x?token={auth.token()}&a=1') as f:
+      self.assertEqual(f.read(), b'<meta http-equiv=refresh content="0; url=/other.host/x?a=1">')
+      cookie = f.headers['Set-Cookie'].split(';')[0]
+    with urllib.request.urlopen(urllib.request.Request(url + '/_workspace', headers = {'Cookie': cookie})) as f:
+      self.assertEqual(f.status, 200)
 
   def test_client(self):
     # $JMPDSK_URL, else the url file the last server wrote, else the default

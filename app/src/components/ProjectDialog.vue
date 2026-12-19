@@ -1,7 +1,8 @@
 <!-- A project of repo: a new one under parent, or project's.  It saves itself,
-     so an error (a taken key, a bad one) shows here with the form kept.  The
-     repo itself takes only a title, description and doc (a page's URL path,
-     /<repo>/<path>); the rest is the workspace's. -->
+     so an error (a taken key, a bad one) shows here with the form kept.  No
+     title: the key is the title, and follows it.  The repo itself takes only
+     a title, description and doc (a page's URL path, /<repo>/<path>); the
+     rest is the workspace's. -->
 <script setup>
 import {computed, ref} from 'vue'
 import {projects, projectOptions, projectTree, saveProject} from '../lib/issues.js'
@@ -11,9 +12,11 @@ import Icon from './Icon.vue'
 const props = defineProps({repo: String, project: String, parent: String})
 const emit = defineEmits(['done'])
 const STATES = ['', 'paused', 'stopped', 'report', 'idea']
-const old = projects.value.find(p => p.key === props.project), isRepo = props.project === props.repo
+const old = projects.value.find(p => p.repo === props.repo && p.key === props.project)
+const isRepo = props.project === props.repo
 const f = ref({key: '', parent: props.parent || props.repo, title: '', body: '', doc: '', state: '', next: '',
-  ...old && Object.fromEntries(Object.entries(old).map(([k, v]) => [k, v ?? '']))})
+  ...old && Object.fromEntries(Object.entries(old).map(([k, v]) => [k, v ?? ''])),
+  ...old?.title === old?.key && {title: ''}})
 const err = ref(''), busy = ref(false)
 
 // A project can't go under itself or its own
@@ -28,9 +31,8 @@ const docList = computed(() => (lists[props.repo]?.files || []).filter(p => /\.(
 async function save() {
   const keys = isRepo ? ['title', 'body', 'doc'] : ['key', 'parent', 'title', 'body', 'doc', 'state', 'next']
   const d = Object.fromEntries(keys.map(k => [k, f.value[k].trim() || null]))
-  if (props.project) delete d.key
   busy.value = true
-  const r = await saveProject(props.project, d)
+  const r = await saveProject(props.repo, props.project, d)
   busy.value = false
   err.value = r.error || ''
   if (!r.error) emit('done', r)
@@ -41,8 +43,8 @@ async function save() {
   <form class="ag-form" @submit.prevent="save">
     <h3>{{ project ? 'Edit project' : 'New project' }}</h3>
     <div class="row">
-      <label v-if="!project" class="key">Key<input v-model="f.key" required autofocus></label>
-      <label>Title<input v-model="f.title" required :autofocus="!!project"></label>
+      <label v-if="!isRepo" class="key">Key<input v-model="f.key" required :autofocus="!project"></label>
+      <label>Title<input v-model="f.title" :placeholder="f.key" :autofocus="!!project"></label>
     </div>
     <label v-if="!isRepo">Parent<select v-model="f.parent">
       <option v-for="[k, t] in parents" :key="k" :value="k">{{ t }}</option></select></label>

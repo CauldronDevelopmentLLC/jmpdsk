@@ -2,18 +2,21 @@
 // stream carries their output, each from a byte offset a watch asks for;
 // input goes in order, one request at a time.  Output is kept in
 // IndexedDB as append-only chunks (the last LINES lines) so a reload shows it
-// again; the stream resumes where the stored output ends.  The server's list
-// of terminals, also those in no tab here, comes with the app's events.
+// again; the stream resumes where the stored output ends, from the start
+// when it is of another run (a configured terminal restarted with jmpdsk).
+// The server's list of terminals, also those in no tab here, comes with the
+// app's events.
 import {reactive, shallowRef, watch} from 'vue'
 import {closeTab, layout, openItem, tabOf} from './layout.js'
 import {post} from './store.js'
-import {confirm, fail} from './dialog.js'
+import {confirm, fail, openDialog} from './dialog.js'
+import TermDialog from '../components/TermDialog.vue'
 
 export const terms = reactive({})  // id -> {title, exit, gone}
-export const listed = shallowRef([])  // the server's: [{id, name, title, cwd, exit, started}]
+export const listed = shallowRef([])  // the server's: [{id, name, title, cwd, exit, started, conf}]
 
 // A terminal's name: the user's, else the shell's title, else "Terminal"
-const listing = id => listed.value.find(l => l.id === id)
+export const listing = id => listed.value.find(l => l.id === id)
 export const ownName = id => listing(id)?.name || ''
 export const shellTitle = id => terms[id]?.title || listing(id)?.title || 'Terminal'
 export const termName = id => ownName(id) || shellTitle(id)
@@ -29,6 +32,9 @@ export async function rename(id, name) {
   const r = await post('terminal/rename', {id, name})
   if (r.error) fail(r.error)
 }
+
+// Its name, folder and startup command, saved in the workspace
+export const configure = id => openDialog(TermDialog, {id})
 
 // Exited, or gone with the last server
 export const ended = id => terms[id]?.gone || terms[id]?.exit != null ||
@@ -79,22 +85,29 @@ export async function input(id, data, binary = false) {
 
 export const resize = (id, cols, rows) => post('terminal/resize', {id, cols, rows})
 
-// The stream (store.js connects it): subscribers by id, each with the offset
-// it has and what takes its output (bytes, offset).  Each is watched from its
-// offset, again when the stream reconnects; output a subscriber has is dropped.
+// The stream (store.js connects it): subscribers by id, each with what takes
+// its output and what clears it for another run's.  Each is watched from the
+// offset its stored output has, again when the stream reconnects; output it
+// has is dropped.
 const subs = new Map()
 export const stream = Math.random().toString(36).slice(2)
 let following = Promise.resolve()  // in order: a quick unwatch and watch must not cross
-const follow = (id, at) => following = following.then(() => post('terminal/watch', {stream, id, at}))
-export const watched = () => subs.forEach((s, id) => follow(id, s.at))  // a new stream
+const follow = (id, h) => following = following.then(() => post('terminal/watch', {stream, id, at: h?.at, started: h?.run}))
+export const watched = () => subs.forEach((s, id) => follow(id, stores[id]))  // a new stream
 export function onTerminal(m) {
-  const s = subs.get(m.id)
-  if (!s) return
-  if (!m.data) return Object.assign(terms[m.id], {exit: m.exit ?? null, gone: !!m.gone})
-  const b = bytes(m.data), skip = Math.max(0, s.at - m.at)
+  const s = subs.get(m.id), h = stores[m.id]
+  if (!s || !h) return
+  if (!m.data) {
+    if (m.started && m.started !== h.run) {
+      if (h.run) {clear(h); s.reset()}  // another run: its output comes from 0
+      h.run = m.started
+    }
+    return Object.assign(terms[m.id], {exit: m.exit ?? null, gone: !!m.gone})
+  }
+  const b = bytes(m.data), skip = Math.max(0, h.at - m.at)
   if (skip >= b.length) return
-  s.at = m.at + b.length
-  s.out(b.subarray(skip), m.at + skip)
+  s.out(b.subarray(skip))
+  add(h, b.subarray(skip), m.at + skip)
 }
 function bytes(b64) {
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64)
@@ -103,10 +116,11 @@ function bytes(b64) {
   return b
 }
 
-export function subscribe(id, at, out) {
+// After history(id): out(bytes) takes the output, reset() clears it
+export function subscribe(id, out, reset) {
   terms[id] ??= {title: '', exit: null, gone: false}
-  subs.set(id, {at, out})
-  follow(id, at)
+  subs.set(id, {out, reset})
+  follow(id, stores[id])
 }
 export function unsubscribe(id) {
   subs.delete(id)
@@ -134,7 +148,9 @@ function lines(b) {
   return n
 }
 
-const stores = {}  // id -> {chunks: [{at, size, lines}], lines, size, todo: [chunk], done: promise}
+// id -> {id, chunks: [{at, size, lines}], lines, size, at, run, todo: [chunk], done: promise}:
+// at where the output ends, run the terminal's start time on its server
+const stores = {}
 function trim(h) {
   const gone = []
   while (h.chunks.length > 1 && (h.lines - h.chunks[0].lines >= LINES || h.size > MAX)) {
@@ -146,30 +162,40 @@ function trim(h) {
   return gone
 }
 
-// A terminal's stored output, as one array, and where it ends; add(bytes,
-// offset) stores more
+// A terminal's stored output, as one array
 export async function history(id) {
   const all = await tx(s => s.getAll(range(id))).catch(() => [])
-  const h = stores[id] = {chunks: all.map(c => ({at: c.at, size: c.data.length, lines: c.lines})),
-    lines: 0, size: 0, todo: [], done: Promise.resolve(), timer: null}
+  const last = all.at(-1), h = stores[id] = {id, chunks: all.map(c => ({at: c.at, size: c.data.length, lines: c.lines})),
+    lines: 0, size: 0, at: last ? last.at + last.data.length : 0, run: last?.run, todo: [],
+    done: Promise.resolve(), timer: null}
   for (const c of h.chunks) {h.lines += c.lines; h.size += c.size}
-  const data = new Uint8Array(h.size), last = all.at(-1)
+  const data = new Uint8Array(h.size)
   all.reduce((i, c) => (data.set(c.data, i), i + c.data.length), 0)
-  const add = (b, at) => {
-    const t = h.todo.at(-1)
-    if (t && t.at + t.size === at && t.size + b.length <= CHUNK) {t.parts.push(b); t.size += b.length}
-    else h.todo.push({at, parts: [b], size: b.length})
-    h.timer ??= setTimeout(() => flush(id, h), FLUSH)
-  }
-  return {data, at: last ? last.at + last.data.length : 0, add}
+  return data
 }
 
-function flush(id, h) {
+// Store more output, from offset at
+function add(h, b, at) {
+  const t = h.todo.at(-1)
+  if (t && t.at + t.size === at && t.size + b.length <= CHUNK) {t.parts.push(b); t.size += b.length}
+  else h.todo.push({at, parts: [b], size: b.length})
+  h.at = at + b.length
+  h.timer ??= setTimeout(() => flush(h), FLUSH)
+}
+
+// Drop the stored output
+function clear(h) {
+  clearTimeout(h.timer)
+  Object.assign(h, {chunks: [], lines: 0, size: 0, at: 0, todo: [], timer: null})
+  h.done = h.done.then(() => tx(s => s.delete(range(h.id)))).catch(() => {})
+}
+
+function flush(h) {
   h.timer = null
-  const todo = h.todo.splice(0).map(t => {
+  const {id, run} = h, todo = h.todo.splice(0).map(t => {
     const data = new Uint8Array(t.size)
     t.parts.reduce((i, p) => (data.set(p, i), i + p.length), 0)
-    return {id, at: t.at, data, lines: lines(data)}
+    return {id, at: t.at, data, lines: lines(data), run}
   })
   for (const c of todo) {
     h.chunks.push({at: c.at, size: c.data.length, lines: c.lines})

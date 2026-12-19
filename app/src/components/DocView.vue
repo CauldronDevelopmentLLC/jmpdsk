@@ -63,20 +63,6 @@ const loaded = () => {
 
 <style scoped>
 iframe { flex: 1; width: 100%; border: 0; background: var(--w-surface); color-scheme: auto; }
-.md { flex: 1; overflow: auto; padding: 1.25rem 2rem 3rem; background: var(--w-surface);
-  line-height: 1.55; }
+.md { flex: 1; overflow: auto; padding: 1.25rem 2rem 3rem; background: var(--w-surface); }
 .md > :deep(*) { max-width: 52rem; }
-.md :deep(h1) { font-size: 1.6rem; margin: .2rem 0 .8rem; }
-.md :deep(h2) { font-size: 1.25rem; margin: 1.4rem 0 .5rem; padding-bottom: .2rem;
-  border-bottom: 1px solid var(--w-rule); }
-.md :deep(h3) { font-size: 1.05rem; margin: 1.1rem 0 .4rem; }
-.md :deep(p) { margin: 1rem 0; }
-.md :deep(ul), .md :deep(ol) { margin: .4rem 0; padding-left: 1.5rem; }
-.md :deep(code) { font-size: .88em; padding: 0 3px; border-radius: 3px; background: var(--w-sunk); }
-.md :deep(pre) { padding: .6rem .8rem; border-radius: 4px; background: var(--w-sunk); overflow-x: auto;
-  white-space: pre; font-size: .85rem; }
-.md :deep(blockquote) { margin: .5rem 0; padding-left: .8rem; border-left: 3px solid var(--w-rule);
-  color: var(--w-muted); }
-.md :deep(table) { border-collapse: collapse; margin: .6rem 0; font-size: .9rem; }
-.md :deep(th), .md :deep(td) { border: 1px solid var(--w-rule); padding: 3px 8px; text-align: left; }
 </style>

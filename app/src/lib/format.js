@@ -1,7 +1,21 @@
 // Text helpers: escaping, ages, tool summaries, small markdown, shell highlighting
+import I from './icons.js'
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c =>
   ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c])
 export const base = p => String(p || '').split('/').pop()
+// f cached per input while dep() gives the same value.  dep is read on every
+// call, so a render that calls it still follows it.  For text passes a long
+// transcript would rerun on each render.
+export function memo(f, dep) {
+  let cache = new Map(), d
+  return s => {
+    const n = dep()
+    if (n !== d || 2000 < cache.size) {cache = new Map(); d = n}
+    let r = cache.get(s)
+    if (r === undefined) cache.set(s, r = f(s))
+    return r
+  }
+}
 
 export const ago = t => {
   const s = Math.max(0, Date.now() / 1000 - t)
@@ -89,8 +103,12 @@ export function shell(text) {
 // inline code, bold, italic, images and links.  Input is escaped first.  img(src)
 // resolves an image's other srcs (e.g. names); http(s) and same-origin paths
 // stand.  An image is a link that opens the image dialog.
-export const inline = (t, img) => esc(t)
-  .replace(/`([^`]+)`/g, '<code>$1</code>')
+// Code spans: a run of backticks to the next run as long, one space trimmed
+// at each end (CommonMark); held out so nothing inside them is formatted
+export function inline(t, img) {
+  const code = []
+  return esc(t).replace(/(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (m, ticks, c) =>
+    `\0${code.push(c.replace(/^ ([\s\S]*) $/, '$1')) - 1}\0`)
   .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
   .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<i>$2</i>')
   .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, t, u) => {
@@ -99,26 +117,33 @@ export const inline = (t, img) => esc(t)
   })
   .replace(/(?<!!)\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) =>
     /^(https?:|\/|#|[\w.-]+(\/|$))/.test(u) ? `<a href="${u}" target="_blank">${t}</a>` : m)
+  .replace(/\0(\d+)\0/g, (m, i) => `<code>${code[i]}</code>`)
+}
 
-// headings: real <h1>–<h6> (documents) instead of bold lines (chat); img: as inline's
-export function markdown(text, headings = false, img) {
+// The one markdown renderer: docs, issues and transcripts; styled by .md in
+// style.css.  soft: source line breaks are soft (docs), else <br>; img: as inline's
+export function markdown(text, soft = false, img) {
   const out = [], lines = text.split('\n'), span = t => inline(t, img)
   const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => span(c.trim()))
+  // GitHub-style ids, so #anchors in links work
+  const heading = (n, t) => out.push(`<h${n} id="${esc(t.toLowerCase().replace(/[^\w\s-]/g, '')
+    .trim().replace(/\s+/g, '-'))}">${span(t)}</h${n}>`)
   for (let i = 0; i < lines.length;) {
     const l = lines[i]
     if (/^\s*```/.test(l)) {
       const code = [], lang = l.trim().slice(3).trim().split(/\s/)[0]  // highlight.js vCode colors it
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i])
-      out.push(`<pre${lang ? ` data-lang="${esc(lang)}"` : ''}>${esc(code.join('\n'))}</pre>`); i++
+      // App.vue's click handler copies it; highlight.js colors the pre in place
+      out.push(`<div class="code"><button class="ag-icon code-copy" title="Copy">${I.copy}</button>` +
+        `<pre${lang ? ` data-lang="${esc(lang)}"` : ''}>${esc(code.join('\n'))}</pre></div>`); i++
     } else if (/^#{1,6}\s/.test(l)) {
-      const n = l.match(/^#+/)[0].length, t = span(l.replace(/^#+\s*/, ''))
-      // GitHub-style ids, so #anchors in links work
-      const id = l.replace(/^#+\s*/, '').toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-')
-      out.push(headings ? `<h${n} id="${esc(id)}">${t}</h${n}>` : `<p class="ag-h">${t}</p>`); i++
+      heading(l.match(/^#+/)[0].length, l.replace(/^#+\s*/, '')); i++
+    } else if (l.trim() && /^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1] || '')) {
+      heading(lines[i + 1].includes('=') ? 1 : 2, l.trim()); i += 2  // Setext: underlined
     } else if (/^\s*\|/.test(l) && /^\s*\|?\s*:?-+/.test(lines[i + 1] || '')) {
       const head = cells(l), body = []
       for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) body.push(cells(lines[i]))
-      out.push('<table class="ag-md-t"><tr>' + head.map(c => `<th>${c}</th>`).join('') + '</tr>' +
+      out.push('<table><tr>' + head.map(c => `<th>${c}</th>`).join('') + '</tr>' +
         body.map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>')
     } else if (/^\s*([-*]|\d+\.)\s/.test(l)) {
       // A list; deeper indentation nests
@@ -137,14 +162,14 @@ export function markdown(text, headings = false, img) {
     } else if (/^>\s?/.test(l)) {
       const q = []
       for (; i < lines.length && /^>\s?/.test(lines[i]); i++) q.push(lines[i].replace(/^>\s?/, ''))
-      out.push(`<blockquote>${markdown(q.join('\n'), headings, img)}</blockquote>`)
+      out.push(`<blockquote>${markdown(q.join('\n'), soft, img)}</blockquote>`)
     } else if (!l.trim()) i++
     else {
       const p = []
-      for (; i < lines.length && lines[i].trim() &&
+      for (; i < lines.length && lines[i].trim() && !/^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1] || '') &&
           !/^(\s*```|#{1,6}\s|\s*\||\s*([-*]|\d+\.)\s|>)/.test(lines[i]); i++)
         p.push(span(lines[i]))
-      out.push(`<p>${p.join(headings ? ' ' : '<br>')}</p>`)  // docs: source line breaks are soft
+      out.push(`<p>${p.join(soft ? ' ' : '<br>')}</p>`)
     }
   }
   return out.join('')

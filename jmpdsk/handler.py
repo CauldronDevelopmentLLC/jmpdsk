@@ -1,8 +1,8 @@
 'HTTP: repo files, widgets and the app; agents, hooks and SSE; remote actions.  See API.md.'
-import html, http.client, http.server, json, mimetypes, os, socketserver, sys, time
+import html, http.client, http.server, json, mimetypes, os, socketserver, sys, threading, time
 from urllib.parse import parse_qs, quote, unquote, urlparse
-from . import agents, approvals, artifacts, auth, files, issues, terminals, workspace
-from .core import bump, cond, versions
+from . import agents, approvals, artifacts, auth, files, issues, map, terminals, workspace
+from .core import bump, cond, restart, versions
 
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml'}
@@ -10,9 +10,19 @@ IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 DROP = {'connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'transfer-encoding',
   'upgrade', 'host', 'authorization', 'cookie'}
 HOLD = dict(agents = .3, remote = .1)  # /_events: coalesce bursts of hook events, streamed text
+
+
+def restart_server(_):
+  'POST /_restart: main() stops the server and exits with RESTART, after this answer.'
+  threading.Timer(.5, restart.set).start()
+  return 200, {}
+
+
 # POST paths that answer JSON: f(body) -> (code, body)
-API = {**{'/_artifacts/' + k: f for k, f in artifacts.POST.items()},
-  '/_approvals/ask': agents.ask, '/_approvals/answer': approvals.answer}
+API = {'/_restart': restart_server, **{'/_artifacts/' + k: f for k, f in artifacts.POST.items()},
+  '/_approvals/ask': agents.ask, '/_approvals/answer': approvals.answer, '/_map/groups': map.save,
+  '/_workspace/repos/add': workspace.add_repo, '/_workspace/repos/remove': workspace.remove_repo,
+  '/_workspace/repos/edit': workspace.edit_repo}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -61,8 +71,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
       return self.send_json(body, code)
     if self.path.startswith('/_remote/'):
       try:
-        q = json.loads(data)
-        f = terminals.POST.get(self.path[9:]) or agents.action('POST', self.path[9:], q)
+        name, _, query = self.path[9:].partition('?')
+        # import: an upload, the arguments in the query
+        q = dict({k: v[0] for k, v in parse_qs(query).items()}, data = data) if name == 'import' else json.loads(data)
+        f = terminals.POST.get(name) or agents.action('POST', name, q)
         if not f: return self.send_error(404)
         code, body = f(q)
       except (ValueError, KeyError, TypeError, AttributeError): return self.send_error(400)
@@ -91,6 +103,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     q = parse_qs(url.query)
     if url.path == '/_events': return self.events(parse_qs(url.query, keep_blank_values = True))
     if url.path == '/_workspace': return self.send_json(workspace.workspace_json)
+    if url.path == '/_workspace/folders':
+      return self.send_json(dict(folders = [f for f in workspace.folders() if f not in workspace.repos]))
     if url.path == '/_agents':
       with cond: return self.send_json(agents.agents_json())
     if url.path == '/_log':
@@ -107,8 +121,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if url.path == '/_files':
       r = q.get('repo', [''])[0]
       if r not in workspace.roots: return self.send_error(404)
+      if 'dir' in q:  # a folder's files: lines and mtime
+        st = files.stats(workspace.roots[r], q['dir'][0])
+        return self.send_json(dict(repo = r, dir = q['dir'][0], stats = st)) if st is not None else self.send_error(404)
       return self.send_json(dict(repo = r, **files.listing(workspace.roots[r], q.get('all', ['0'])[0] != '0')))
     if url.path == '/_/progress.json': return self.send_json(issues.progress())
+    if url.path == '/_map': return self.send_json(map.build(q))
     if url.path.startswith('/_remote/'):
       if url.path == '/_remote/dirs': return self.send_json(agents.dirs())
       if url.path == '/_remote/runs':
@@ -117,8 +135,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
       q = {k: v[0] for k, v in q.items()}
       f = agents.action('GET', url.path[9:], q)
       if not f: return self.send_error(404)
-      try: return self.send_json(f(q))
+      try: r = f(q)
       except Exception as e: return self.send_json(dict(error = str(e)), 500)
+      return self.send_body(r, 'application/gzip') if isinstance(r, bytes) else self.send_json(r)  # export: bytes
 
     art = url.path.startswith('/_a/')
     if art:
@@ -280,18 +299,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
   def events(self, q):
     '''Changed file URLs (unnamed), "workspace", "issues"; with agents also
-    "agents", "artifacts", "terminals" and "remote" (the turn state); with
+    "agents", "artifacts", "terminals", "remote" (the turn state) and "map"; with
     open an "open" per artifact to show (an app window); with stream=<id> a
     "terminal" per watched terminal's state and output (POST
     /_remote/terminal/watch).  One stream per window: the browser's few
     connections per host are left for requests.'''
     kinds = ('files', 'workspace', 'issues') + \
-      (('agents', 'artifacts', 'terminals', 'remote') if 'agents' in q else ()) + (('open',) if 'open' in q else ())
+      (('agents', 'artifacts', 'terminals', 'remote', 'map') if 'agents' in q else ()) + \
+      (('open',) if 'open' in q else ())
     sid, w, hold = q.get('stream', [None])[0], None, {}  # hold: kind -> not sent again before
     with cond:
       seen = {k: versions[k] for k in kinds}
       if sid: w = terminals.watches[sid] = {}
       artifacts.windows[0] += 'open' in q
+      map.streams += 'map' in kinds
+      told = dict(map.counts)  # map parts' changes told on the stream
     ready = lambda: [k for k in kinds if versions[k] != seen[k] and hold.get(k, 0) <= time.time()]
     def step():
       with cond:
@@ -311,6 +333,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
           elif k == 'artifacts': msg += b'event: artifacts\ndata: ' + json.dumps(artifacts.listing()).encode() + b'\n\n'
           elif k == 'terminals': msg += b'event: terminals\ndata: ' + json.dumps(terminals.listing()).encode() + b'\n\n'
           elif k == 'remote': msg += b'event: remote\ndata: ' + agents.runs_json().encode() + b'\n\n'
+          elif k == 'map':
+            msg += b'event: map\ndata: ' + json.dumps([p for p in told if told[p] != map.counts[p]]).encode() + b'\n\n'
+            told.update(map.counts)
           else: msg += b'event: agents\ndata: ' + agents.agents_json().encode() + b'\n\n'
         out = terminals.output(w) if w else b''
       return msg + out or None, .02 if out else 0  # coalesce fast output
@@ -318,6 +343,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     finally:
       with cond:
         artifacts.windows[0] -= 'open' in q
+        map.streams -= 'map' in kinds
         if sid and terminals.watches.get(sid) is w: del terminals.watches[sid]  # not a reconnect's
 
   def log_message(self, *args): pass

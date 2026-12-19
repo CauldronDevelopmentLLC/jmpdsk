@@ -20,6 +20,7 @@ const r = computed(() => runs.value[id] || {})
 const err = computed(() => notes[id] || '')
 const hist = () => JSON.parse(localStorage.getItem('agents-hist:' + id) || '[]')
 let hi = hist().length, draft = ''
+const HIST_MAX = 10000
 
 const grow = () => {
   const t = ta.value
@@ -36,6 +37,7 @@ onMounted(grow)
 function key(e) {
   if (e.key === 'Escape') cmdsOpen.value = false
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {e.preventDefault(); return send()}
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
   const h = hist(), t = ta.value, n = text.value.length, s = t.selectionStart, f = t.selectionEnd
   let v
   if (e.key === 'ArrowUp' && !s && !f && 0 < hi) {
@@ -58,7 +60,8 @@ async function send(force) {
   if (res.error) return notes[id] = res.error
   const used = prompt.match(/^\/([\w:-]+)/)?.[1]
   if (used) localStorage.setItem(RECENT, JSON.stringify([used, ...recent().filter(n => n !== used)].slice(0, 5)))
-  const h = hist().filter(p => p !== prompt).concat(prompt).slice(-100)
+  // Long pastes stay out: the history is parsed on each Up or Down
+  const h = hist().filter(p => p !== prompt).concat(prompt.length <= HIST_MAX ? [prompt] : []).slice(-100)
   localStorage.setItem('agents-hist:' + id, JSON.stringify(h))
   text.value = draft = ''
   hi = h.length

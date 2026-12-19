@@ -6,12 +6,12 @@
      messages fork or rewind it to just before them.  Issue refs are links. -->
 <script setup>
 import {computed, nextTick, onMounted, ref, shallowRef, watch} from 'vue'
-import {state, runs, now, post, can, revealed} from '../lib/store.js'
+import {state, runs, post, can, revealed} from '../lib/store.js'
 import {confirm, fail} from '../lib/dialog.js'
 import {openItem} from '../lib/layout.js'
 import Icon from './Icon.vue'
 import {setDraft} from './PromptInput.vue'
-import {dur, markdown, summary} from '../lib/format.js'
+import {markdown} from '../lib/format.js'
 import {newLog, addRecord} from '../lib/transcript.js'
 import {linkRefs, linkText} from '../lib/issues.js'
 import {vCode} from '../lib/highlight.js'
@@ -19,6 +19,7 @@ import ToolEntry from './ToolEntry.vue'
 import Pre from './Pre.vue'
 import AskPanel from './AskPanel.vue'
 import QueuedMsg from './QueuedMsg.vue'
+import WorkingLine from './WorkingLine.vue'
 
 const props = defineProps({x: Object})
 const box = ref()
@@ -29,12 +30,6 @@ const partial = computed(() => linkRefs(markdown(run.value.partial || '')))
 const queue = computed(() => (run.value.queue || []).filter(m => m.state !== 'delivered'))
 const sending = computed(() => queue.value.filter(m => m.state === 'sending'))
 const waiting = computed(() => queue.value.filter(m => m.state !== 'sending'))
-const doing = computed(() => {
-  const r = run.value, a = r.activity
-  if (!r.running) return ''
-  const what = a?.kind === 'tool' ? summary(a.name, a.input) : a?.kind === 'writing' ? 'Writing…' : 'Thinking…'
-  return (now.value, `Working ${dur(r.started)} · ${what}`)
-})
 
 const atEnd = () => {
   const b = box.value
@@ -102,19 +97,19 @@ async function branch(e, rewind) {
 <template>
   <div ref="box" v-code class="ag-tx">
     <template v-for="(e, i) in entries" :key="i">
-      <div v-if="e.html" class="ag-msg assistant" v-html="linkRefs(e.html)"></div>
+      <div v-if="e.html" class="ag-msg assistant md" v-html="linkRefs(e.html)"></div>
       <div v-else-if="e.k === 'msg'" class="ag-msg" :class="e.cls"><span v-if="e.uuid && branches" class="acts">
         <button class="ag-icon" title="Fork: a new session from before this message" @click="branch(e)"><Icon n="fork"/></button>
         <button class="ag-icon" title="Rewind: continue from before this message" @click="branch(e, true)"><Icon n="rewind"/></button>
       </span><template v-if="e.out"><details class="ag-cmd"><summary>{{ e.text || 'Command output' }}</summary>
-        <div class="ag-out" v-html="e.out"/></details></template><span v-else v-html="linkText(e.text)"></span></div>
+        <div class="ag-out md" v-html="e.out"/></details></template><span v-else v-html="linkText(e.text)"></span></div>
       <ToolEntry v-else :e="e"/>
     </template>
     <QueuedMsg v-for="m in sending" :key="m.qid" :id="x.id" :m="m"/>
-    <div v-if="run.partial" class="ag-msg assistant" v-html="partial"></div>
+    <div v-if="run.partial" class="ag-msg assistant md" v-html="partial"></div>
     <div v-if="run.error" class="ag-msg err">{{ run.error }}</div>
     <AskPanel v-for="a in x.asks" :key="a.id" :a="a" :data-ask="a.id"/>
-    <div v-if="doing" class="doing"><i></i>{{ doing }}</div>
+    <WorkingLine :run="run"/>
     <QueuedMsg v-for="m in waiting" :key="m.qid" :id="x.id" :m="m"/>
   </div>
 </template>
@@ -122,11 +117,6 @@ async function branch(e, rewind) {
 <style scoped>
 .ag-tx { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; background: var(--w-sunk);
   border-radius: 4px; font-size: .85rem; }
-.doing { display: flex; gap: 8px; align-items: center; margin: 6px 0; color: var(--w-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.doing i { flex: none; width: 9px; height: 9px; border: 2px solid var(--w-saas); border-right-color: transparent;
-  border-radius: 50%; animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(1turn); } }
 .ag-msg { position: relative; }
 .acts { position: absolute; top: 2px; right: 2px; display: none; gap: 2px; padding: 1px;
   border-radius: 4px; background: var(--w-surface); }

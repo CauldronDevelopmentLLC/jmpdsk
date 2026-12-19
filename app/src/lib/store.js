@@ -13,6 +13,7 @@ export const state = shallowRef({sessions: [], archived: [], status: {}, agents:
 export const runs = shallowRef({})        // remote turn state by session id
 export const workspace = shallowRef({title: '', repos: []})
 export const changed = shallowRef([])      // paths of the last file change
+export const mapped = shallowRef([])  // the map's parts changed, by the last map event (GET /_map)
 export const artifacts = shallowRef(null)  // what agents published; null until loaded
 export const notes = reactive({})     // input notes and errors by session id
 export const now = ref(Date.now() / 1000)  // ages and countdowns follow it
@@ -24,8 +25,8 @@ export const agents = computed(() => state.value.agents || [])
 export const agentOf = id => agents.value.find(m => m.id === id)
 export const can = (agent, action) => !!agentOf(agent)?.actions.includes(action)
 
-// POST JSON; errors come back as {error}
-const send = (url, body) => fetch(url, {method: 'POST', body: JSON.stringify(body)})
+// POST JSON, or a file as it is; errors come back as {error}
+export const send = (url, body) => fetch(url, {method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body)})
   .then(r => /json/.test(r.headers.get('Content-Type')) ? r.json() : {error: `${r.status} ${r.statusText}`})
   .catch(e => ({error: e.message}))
 export const post = (action, body) => send('/_remote/' + action, body)  // the remote API
@@ -142,9 +143,11 @@ export function itemInfo(item) {
     const f = parseItem(item)
     return {icon: viewerOf(f.path).icon, title: base(f.path)}
   }
+  if (item.startsWith('dir:')) return {icon: 'folder', title: base(item.slice(4))}
   if (item.startsWith('term:')) return termInfo(item.slice(5))
   if (item.startsWith('issues:')) return {icon: 'issues', title: 'Issues · ' + item.slice(7)}
   if (item === 'board' || item.startsWith('board:')) return {icon: 'board', title: ['Board', item.slice(6)].filter(Boolean).join(' · ')}
+  if (item === 'map') return {icon: 'map', title: 'Map'}
   if (item.startsWith('issue-new:')) return {icon: 'issue', title: 'New issue'}
   if (item.startsWith('issue:')) return {icon: 'issue', title: [item.slice(6), titles[item.slice(6)]].join(' ')}
   const x = nodes.value.get(item)
@@ -167,8 +170,15 @@ const onWorkspace = w => workspace.value = w
 export function connect(main = false) {
   const es = window.DOCS_EVENTS = new EventSource(`/_events?agents&stream=${stream}` + (main ? '&open' : ''))
   // The stream's own open event shares the name and has no data: a new
-  // stream, which follows no terminal yet
-  es.addEventListener('open', e => !e.data ? watched() : main && openItem(JSON.parse(e.data), -1))
+  // stream, which follows no terminal yet.  A reconnect (the server
+  // restarted, the network dropped) loads what it missed.
+  let opened = false
+  es.addEventListener('open', e => {
+    if (e.data) return main && openItem(JSON.parse(e.data), -1)
+    watched()
+    if (opened) load()
+    opened = true
+  })
   es.addEventListener('remote', e => runs.value = JSON.parse(e.data))
   es.addEventListener('terminal', e => onTerminal(JSON.parse(e.data)))
   es.addEventListener('agents', e => onAgents(JSON.parse(e.data)))
@@ -176,8 +186,14 @@ export function connect(main = false) {
   es.addEventListener('artifacts', e => artifacts.value = JSON.parse(e.data))
   es.addEventListener('terminals', e => listed.value = JSON.parse(e.data))
   es.addEventListener('issues', e => onIssues(JSON.parse(e.data)))
+  es.addEventListener('map', e => mapped.value = JSON.parse(e.data))
   es.onmessage = e => changed.value = JSON.parse(e.data)
   signedOut(es)
+  load()
+}
+
+// The state the stream sends only on changes
+function load() {
   fetch('/_agents').then(r => r.json()).then(onAgents)
   fetch('/_remote/runs').then(r => r.ok && r.json()).then(r => r && (runs.value = r))
   // A network error just after the page itself loaded: the browser let the

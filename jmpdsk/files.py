@@ -36,6 +36,20 @@ def listing(root, every = False):
   return d
 
 
+def stats(root, rel):
+  '''{name: [lines, mtime]} of the files in folder rel under root, lines None
+  if binary (the map's cached counts), symlinks left out; None if rel is no
+  folder there.'''
+  from .map import scan  # scan imports this module
+  d = os.path.realpath(os.path.join(root, rel))
+  if not (d == root or d.startswith(root + '/')) or '.git' in rel.split('/') or not os.path.isdir(d): return
+  out = {}
+  for e in os.scandir(d):
+    if e.is_file(follow_symlinks = False) and (f := scan.cached(scan.cache, e.path, scan.facts, s := e.stat())):
+      out[e.name] = [None if f[1] else f[0], int(s.st_mtime)]
+  return out
+
+
 def resolve(root, rel):
   'The file rel under folder root, symlinks resolved; None if not a file, outside root or in .git.'
   p = os.path.realpath(os.path.join(root, rel))

@@ -4,6 +4,7 @@
      in the tab's item (alone in a browser tab: in its URL). -->
 <script setup>
 import {computed, ref, watch} from 'vue'
+import {useCopy} from '../lib/clipboard.js'
 import {fileItem, fileRef, parseItem} from '../lib/files.js'
 import {tabOf} from '../lib/layout.js'
 import {viewerOf} from '../lib/viewers.js'
@@ -26,9 +27,8 @@ function select(l) {
   if (t) t.item = it
 }
 
-const copied = ref(false)
-const copy = () => navigator.clipboard.writeText(fileRef(f.value.repo, f.value.path, lines.value))
-  .then(() => {copied.value = true; setTimeout(() => copied.value = false, 1500)})
+const {copied, copy: copyIt} = useCopy()
+const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
 </script>
 
 <template>

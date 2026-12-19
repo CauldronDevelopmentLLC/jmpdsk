@@ -1,0 +1,17 @@
+#!/bin/bash -e
+# The server: jmpdsk on the sandbox's workspace, made on the first run, in
+# ~/projects, bound from the sandbox's.  HTTPS on 8253 and HTTP on 8254, on
+# the sandbox's loopback only.  Dev mode: see bin/jmpdsk
+export PATH=/opt/jmpdsk/bin:$PATH
+restart=75  # jmpdsk's exit code on POST /_restart: start it again
+name=${SANDBOX%/*}
+cd ~/projects
+ws=$name.jmpdsk
+[ -e "$ws" ] || echo "{\"title\": \"$name\", \"repos\": {}}" > "$ws"
+# A fresh process each time: dev mode and code changes apply.  setsid: it
+# leads its process group, so it stops its sessions when it exits
+while :; do
+  [ -e ~/.config/jmpdsk/dev ] && echo "jmpdsk: dev mode, running ~/projects/jmpdsk" >&2
+  setsid -w jmpdsk serve "$ws" --port 8253 --http-port 8254 && exit
+  code=$?; [ $code = $restart ] || exit $code
+done

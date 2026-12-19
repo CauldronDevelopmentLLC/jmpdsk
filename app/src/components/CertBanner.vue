@@ -1,14 +1,13 @@
 <!-- The browser let the page through its certificate warning but fails the
      app's requests: how to trust the certificate -->
 <script setup>
-import {ref} from 'vue'
+import {useCopy} from '../lib/clipboard.js'
 import {untrusted} from '../lib/store.js'
 import Icon from './Icon.vue'
 
 const url = (navigator.brave ? 'brave' : 'chrome') + '://certificate-manager/localcerts/usercerts'
-const copied = ref(false)
-const copy = () => navigator.clipboard.writeText(url)
-  .then(() => {copied.value = true; setTimeout(() => copied.value = false, 1500)})
+const {copied, copy: copyIt} = useCopy()
+const copy = () => copyIt(url)
 const reload = () => location.reload()
 </script>
 

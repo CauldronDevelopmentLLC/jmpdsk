@@ -1,0 +1,24 @@
+#!/bin/bash -e
+# The browser: Brave with the jmpdsk extension and, on the first run, this
+# template's settings.  New tabs open the home page, a button that signs in to
+# the server with its token
+profile=~/.config/BraveSoftware/Brave-Browser
+if [ ! -e "$profile/Local State" ]; then
+  mkdir -p "$profile/Default"
+  sed "s|@HOME@|$HOME|" /opt/jmpdsk/brave/Preferences > "$profile/Default/Preferences"
+  cp "/opt/jmpdsk/brave/Local State" "$profile/"
+fi
+
+token=$(< /run/jmpdsk/token)
+mkdir -p ~/.cache/jmpdsk
+
+# The home page, with the token: a link from it would not carry the cookie
+(umask 077; sed "s|@TOKEN@|$token|" /opt/jmpdsk/brave/home.html > ~/.cache/jmpdsk/home.html)
+
+# The extension, with the server's URL and token as its defaults
+ext=~/.cache/jmpdsk/extension
+rm -rf "$ext"
+cp -r /opt/jmpdsk/extension "$ext"
+echo "{\"url\": \"http://localhost:8254\", \"token\": \"$token\"}" > "$ext/defaults.json"
+
+exec /opt/brave/brave --no-first-run --no-default-browser-check --load-extension="$ext"

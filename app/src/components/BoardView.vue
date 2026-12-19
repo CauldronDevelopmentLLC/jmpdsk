@@ -12,6 +12,7 @@ import {openItem, popOut} from '../lib/layout.js'
 import {busyText, lastAction, nodes, now, state} from '../lib/store.js'
 import {ago} from '../lib/format.js'
 import {drawLanes, newSvg} from '../../../widgets/chart.js'
+import RepoSelect from './RepoSelect.vue'
 
 const props = defineProps({repo: String})  // '' for every repo
 const STATES = {done: 'done', review: 'review', doing: 'in progress', todo: 'to do', blocked: 'blocked'}
@@ -130,8 +131,7 @@ function boxEvent(e) {
   <div ref="el" class="board">
     <div class="bar">
       <b>Board</b>
-      <select v-model="f.repo" title="Repo"><option value="">All repos</option>
-        <option v-for="r in repos" :key="r.key" :value="r.key">{{ r.key }}</option></select>
+      <RepoSelect v-model="f.repo" all/>
       <select v-model="f.project" title="Project and its subprojects"><option value="">Active projects</option>
         <option v-for="[k, t] in options" :key="k" :value="k">{{ t }}</option></select>
       <select v-model="f.days" title="Which done issues to show, by when they were closed">

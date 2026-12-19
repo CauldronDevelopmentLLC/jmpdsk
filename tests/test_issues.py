@@ -249,6 +249,20 @@ class Issues(unittest.TestCase):
     self.assertEqual((self.ok('GET', '/_issues/' + b['ref'])['labels'], 'defect' in names('other')), ([], False))
     self.assertIn('bug', names('site'))
 
+  def test_project_edit(self):
+    # No title: the key, also after a rename; a rename keeps the issues; a delete moves them up
+    keys = lambda: {p['key']: p for p in self.ok('GET', '/_issues/projects')['projects'] if p['repo'] == 'other'}
+    self.ok('POST', '/_issues/projects', dict(project = dict(key = 'wrng', parent = 'other', title = None)))
+    self.ok('POST', '/_issues/projects', dict(project = dict(key = 'kid', parent = 'wrng')))
+    a = self.ok('POST', '/_issues', dict(issue = dict(project = 'wrng', title = 'T', key = 'W1')))
+    self.assertEqual(self.ok('PATCH', '/_issues/projects/wrng', dict(key = 'right'))['title'], 'right')
+    self.assertEqual(self.ok('GET', '/_issues/W1@right')['ref'], a['ref'])
+    self.assertEqual(keys()['kid']['parent'], 'right')
+    self.ok('DELETE', '/_issues/projects/right')
+    self.assertEqual((keys()['kid']['parent'], 'right' in keys()), ('other', False))
+    self.assertEqual(self.ok('GET', '/_issues/' + a['ref'])['project'], 'other')
+    self.assertEqual(self.call('DELETE', '/_issues/projects/other')[0], 400)
+
   def test_repos(self):
     # Project keys are per repo: bare keys resolve in context or when unique, R/key always
     for r in 'site', 'other': self.ok('POST', '/_issues/projects', dict(project = dict(key = 'twin', parent = r)))
@@ -265,6 +279,30 @@ class Issues(unittest.TestCase):
     self.assertEqual(self.ok('PATCH', '/_issues/' + c['ref'], dict(project = 'twin'))['project'], 'twin')  # its repo's
     self.assertEqual(self.ok('PATCH', '/_issues/projects/CO/twin', dict(key = 'cam'))['repo'], 'site')
     self.assertEqual(self.ok('GET', '/_issues/' + b['ref'])['project'], 'cam')
+
+  def test_repo_changes(self):
+    # A removed repo's issues are kept but hidden; a new prefix renames a repo's issues
+    def sync(rs):
+      with issues.lock:
+        workspace.repos = rs
+        issues.connect()
+    self.ok('POST', '/_issues/projects', dict(project = dict(key = 'gone', parent = 'plans')))
+    a = self.ok('POST', '/_issues', dict(issue = dict(project = 'gone', title = 'Zanzibar', key = 'G1')))['ref']
+    b = self.ok('POST', '/_issues', dict(issue = dict(project = 'other', title = 'Y', depends = [a])))['ref']
+    rs = dict(workspace.repos)
+    try:
+      sync({k: v for k, v in rs.items() if k != 'plans'})
+      self.assertEqual(self.call('GET', '/_issues/' + a)[0], 404)
+      self.assertEqual(self.call('GET', '/_issues/G1@gone')[0], 404)
+      self.assertEqual(self.ok('GET', '/_issues?q=Zanzibar')['issues'], [])
+      self.assertNotIn('plans', [i['repo'] for i in self.ok('GET', '/_issues?state=all')['issues']])
+      self.assertFalse({'plans', 'gone'} & {p['key'] for p in self.ok('GET', '/_issues/projects')['projects']})
+      self.assertNotIn('gone', [p['id'] for p in self.ok('GET', '/_issues/progress')['projects']])
+      self.assertEqual(self.ok('GET', '/_issues/' + b)['depends'], [])
+      sync(dict(rs, other = dict(rs['other'], prefix = 'XX'), plans = dict(rs['plans'], prefix = 'JD')))
+      self.assertEqual(self.ok('GET', '/_issues/' + b.replace('JD', 'XX'))['depends'], ['JD' + a[a.index('-'):]])
+    finally: sync(rs)
+    self.assertEqual(self.ok('GET', '/_issues/' + a)['title'], 'Zanzibar')
 
   def test_comment_edit(self):
     # The owner edits any comment, an agent its own; old texts kept; the description's last edit shown
@@ -288,6 +326,95 @@ class Issues(unittest.TestCase):
     self.ok('POST', f'/_issues/{ref}/sessions', dict(id = 'abc', title = 'Discuss'), session = 'agent-1')
     e = self.ok('GET', '/_issues/' + ref)['events'][-1]
     self.assertEqual((e['kind'], e['author'], e['data']), ('session', 'agent-1', dict(id = 'abc', title = 'Discuss')))
+
+  def cli(self, args):
+    out, env = io.StringIO(), dict(JMPDSK_URL = f'http://127.0.0.1:{self.server.server_address[1]}')
+    with unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out): issues.cli(args)
+    return out.getvalue()
+
+  @contextlib.contextmanager
+  def store(self, name, repos):
+    'A fresh store, of a workspace in folder name with repos.'
+    old, ws = workspace.path, os.path.join(tmp.name, name, 'ws.json')
+    os.makedirs(os.path.dirname(ws))
+    with open(ws, 'w') as f: json.dump(dict(repos = repos), f)
+    with issues.lock:
+      workspace.path = ws
+      workspace.load()
+    try: yield ws
+    finally:
+      with issues.lock:
+        workspace.path = old
+        workspace.load()
+        issues.connect()
+
+  def test_export_import(self):
+    # A repo's issues move to a fresh store as they were; links outside the file are dropped
+    repos = dict(jd = dict(prefix = 'JD'), co = dict(prefix = 'CO'))
+    with self.store('xa', repos):
+      self.ok('POST', '/_issues/projects', dict(project = dict(key = 'plan', parent = 'jd', title = 'Plan', doc = '/jd/p.html')))
+      self.ok('POST', '/_issues/projects', dict(project = dict(key = 'p1', parent = 'plan', state = 'paused')))
+      self.ok('PATCH', '/_issues/projects/jd', dict(next = 'Ship'))
+      self.ok('PUT', '/_issues/labels/jd/bug', dict(color = '#000000'))
+      self.ok('POST', '/_issues', dict(issue = dict(project = 'co', title = 'Other')))
+      self.ok('POST', '/_issues', dict(issue = dict(project = 'p1', title = 'Login', key = 'L1', labels = ['bug'])))
+      self.ok('PUT', '/_issues/JD-1/shots/s1.png', PNG)
+      self.ok('POST', '/_issues', dict(issue = dict(project = 'plan', title = 'Form', parent = 'JD-1',
+        depends = ['JD-1', 'CO-1'], refs = ['/jd/p.html', 'CO-1', 'JD-1'])), session = 'agent-1')
+      c = self.ok('POST', '/_issues/JD-2/comments', dict(text = 'kangaroo'), session = 'agent-1')
+      self.ok('PATCH', f'/_issues/JD-2/comments/{c["id"]}', dict(text = 'platypus'))
+      q = self.ok('POST', '/_issues/JD-2/questions', dict(questions = [dict(question = 'Which?')]), session = 'agent-1')
+      self.ok('POST', '/_issues/JD-2/answers', dict(question = q['id'], answers = {'Which?': 'A'}))
+      self.ok('POST', '/_issues/JD-2/work', session = 'agent-1')
+      self.ok('PATCH', '/_issues/JD-2', dict(state = 'closed', resolution = 'completed'))
+      a = json.loads(self.cli(['export', 'JD']))
+    f = os.path.join(tmp.name, 'jd.json')
+    with open(f, 'w') as fd: json.dump(a, fd)
+    with self.store('xb', dict(jd = dict(prefix = 'JD'))):
+      self.assertEqual(self.cli(['import', f]),
+        'jd: 2 issues, 9 events\ndropped: JD-2 depends on CO-1\ndropped: JD-2 refs CO-1\n')
+      self.assertIn('has issues', self.call('POST', '/_issues/import', a)[1]['error'])
+      b = self.ok('GET', '/_issues/export?repo=jd')
+      self.assertEqual(self.ok('GET', '/_issues/JD-1/shots/s1.png'), PNG)
+      self.assertEqual([i['ref'] for i in self.ok('GET', '/_issues?q=platypus&state=all')['issues']], ['JD-2'])
+
+    def norm(x):  # event ids as their place in the thread
+      x = json.loads(json.dumps(x))
+      del x['exported']
+      for i in x['issues']:
+        at = {e['id']: k for k, e in enumerate(i['events'])}
+        for e in i['events']:
+          e['id'] = at[e['id']]
+          if e['kind'] == 'answer': e['data']['question'] = at[e['data']['question']]
+      return x
+    a['issues'][1].update(depends = ['JD-1'], refs = ['/jd/p.html', 'JD-1'])
+    self.assertEqual(norm(b), norm(a))
+
+  def test_delete_repo(self):
+    # Deleting a repo's issues removes all of that repo and nothing of the others
+    with self.store('xc', dict(jd = dict(prefix = 'JD'), co = dict(prefix = 'CO'))) as ws:
+      self.ok('POST', '/_issues/projects', dict(project = dict(key = 'plan', parent = 'jd')))
+      self.ok('POST', '/_issues', dict(issue = dict(project = 'plan', title = 'Gone', labels = ['x'])))
+      self.ok('POST', '/_issues/JD-1/comments', dict(text = 'bye'))
+      self.ok('PUT', '/_issues/JD-1/shots/s1.png', PNG)
+      self.ok('POST', '/_issues', dict(issue = dict(project = 'co', title = 'Stays', depends = ['JD-1'])))
+      self.ok('PUT', '/_issues/CO-1/shots/s1.png', PNG)
+      before = self.ok('GET', '/_issues/CO-1')
+      jd = issues.find('JD-1')
+      self.assertEqual(self.ok('DELETE', '/_issues/repos/jd'), dict(repo = 'jd', issues = 1))
+      with open(ws) as f: self.assertEqual(list(json.load(f)['repos']), ['co'])
+      db = issues.db
+      self.assertEqual([db.execute(f'SELECT count(*) FROM {t} WHERE repo = ?', ('jd',)).fetchone()[0]
+        for t in ('issues', 'projects', 'labels')], [0, 0, 0])
+      self.assertEqual([db.execute(f'SELECT count(*) FROM {t} WHERE {c} NOT IN (SELECT id FROM issues)').fetchone()[0]
+        for t, c in (('events', 'issue'), ('refs', 'issue'), ('shots', 'issue'), ('deps', 'issue'),
+          ('deps', 'depends_on'), ('search', 'rowid'))], [0] * 6)
+      self.assertFalse(os.path.exists(issues.shot_file(jd, 's1.png')))
+      after = self.ok('GET', '/_issues/CO-1')
+      self.assertEqual(after.pop('depends'), [])
+      self.assertEqual(after, {k: v for k, v in before.items() if k not in ('depends', 'blocked')} | {'blocked': False})
+      self.assertEqual(self.ok('GET', '/_issues/CO-1/shots/s1.png'), PNG)
+      self.assertTrue(self.ok('GET', '/_issues/labels?repo=co')['labels'])
 
   def test_upgrade(self):
     # A version 2 store: projects get their repo, types become labels, area labels go, decisions still close

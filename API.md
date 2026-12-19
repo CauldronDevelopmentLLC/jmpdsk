@@ -1,7 +1,7 @@
 # jmpdsk HTTP API
 
 `jmpdsk serve [<name>.jmpdsk] [--port N] [--host H]
-[--public-name N] [--cert F --key F] [--http [--insecure]]` serves one
+[--public-name N] [--cert F --key F] [--http [--insecure]] [--http-port N]` serves one
 workspace over HTTPS on 127.0.0.1 (default port: the workspace's `port`, else
 8253). JSON bodies and responses. `Cache-Control: no-store` everywhere.
 
@@ -12,7 +12,9 @@ Every request needs one of:
 - `Authorization: Bearer <token>`: scripts and hooks.
 - The session cookie `jmpdsk-<port>`: browsers. `GET <any path>?token=<token>`
   sets it (`HttpOnly; Secure; SameSite=Strict; Path=/`, 400 days) and answers
-  302 to the same URL without `token`.
+  200 with a page that moves to the same URL without `token` (not a 302: after
+  one, browsers would not send the Strict cookie when the link was on another
+  site).
 
 Else 401 with a short HTML page. Only `GET /_cert` needs neither: the
 server's certificate (`application/x-x509-ca-cert`, saved as
@@ -28,7 +30,8 @@ Files in `$JMPDSK_CONFIG`, else `~/.config/jmpdsk/` (0700, files 0600):
 `openssl`: EC P-256, 10 years, SAN: the public name, `localhost`,
 `127.0.0.1`, the `--host` IP). `--cert`/`--key` use other files instead. TLS
 1.2 or later. `--http`: plain HTTP, only on a loopback `--host` unless
-`--insecure`; the cookie then has no `Secure`.
+`--insecure`; the cookie then has no `Secure`. `--http-port N`: plain HTTP on
+127.0.0.1:N too, beside the main port; `url` stays the main one.
 
 - `jmpdsk serve` prints `jmpdsk at https://<name>:<port>/?token=<token>
   certificate SHA-256 <fingerprint>`. `<name>`: `--public-name`, else
@@ -36,11 +39,13 @@ Files in `$JMPDSK_CONFIG`, else `~/.config/jmpdsk/` (0700, files 0600):
 - `jmpdsk url [same options]` prints that line without starting.
 - `jmpdsk token [--new]` prints the token; `--new` replaces it.
 - `jmpdsk guide` prints the agent guide, `AGENTS.md`.
+- `jmpdsk restart [--yes]` restarts the running server (see POST /_restart).
+  With sessions working it lists them and asks, unless `--yes`.
 
 ### Clients
 
 The client commands (`jmpdsk hook`, `status`, `statusline`, `issue`,
-`artifact`, `account`, `session`) talk to `$JMPDSK_URL`, else the URL in
+`artifact`, `account`, `session`, `restart`) talk to `$JMPDSK_URL`, else the URL in
 `url`, else `https://localhost:8253`. The server sets `JMPDSK_URL` in the
 environment of every session and terminal it starts, and writes `url` (e.g.
 `https://localhost:8253`) once it listens: with two servers, commands run
@@ -80,8 +85,38 @@ apply without a restart (`port` and the list of `agents` need one).
 ## GET /_workspace
 
 ```json
-{"title": "My workspace", "repos": [{"key": "myproject"}, {"key": "otherproject"}]}
+{"title": "My workspace", "repos": [{"key": "myproject", "prefix": "MP", "sites": ["localhost:3000"]},
+  {"key": "otherproject", "prefix": "OP", "sites": []}]}
 ```
+
+## GET /_workspace/folders
+
+`{"folders": ["newproject"]}`: the folders beside the workspace file that are
+not repos, hidden ones left out.
+
+## POST /_workspace/repos/add, /_workspace/repos/edit, /_workspace/repos/remove
+
+`add` `{"name": "newproject", "prefix": "NP", "sites": ["localhost:3000"]}`
+lists an existing folder beside the workspace file as a repo; `prefix`
+(default its initials) and `sites` are optional. `edit`, the same body,
+replaces a repo's `prefix` and `sites`; a new prefix renames its issues (NP-12
+becomes XX-12), not the refs written in text. `remove` `{"name": ...}` drops a
+repo from the workspace file; its folder and its issues stay, hidden from the
+issues API (lists, search, projects, progress, refs) until it is added again
+(`DELETE /_issues/repos/<repo>` deletes them instead).
+All rewrite the workspace file, keeping its other keys, and answer
+`{"name": ...}`; the `workspace` event follows. Errors: 404 no such folder or repo, 409 a repo
+already or a prefix taken, 400 a bad prefix (capitals and digits).
+
+## POST /_restart
+
+`{}` → `{}`, then, half a second later, the server stops as on SIGTERM: its
+process group (the sessions) gets SIGTERM, if it leads one, and its terminals
+hang up. It then exits with code 75 (`core.RESTART`) instead of dying by the
+signal. A supervisor that starts it again on 75 makes this a restart: the sbx
+template's `serve` does. Configured terminals come back (see Terminals); open
+pages reconnect and reload their state. Without a supervisor, e.g. a plain
+`jmpdsk serve` on a host, the server just exits.
 
 ## Files
 
@@ -95,6 +130,10 @@ Any file in a repo, for viewing. Docs are just files.
   `node_modules`, `__pycache__`, `.venv`, `dist` and `build`. `all=1`: every
   file but `.git`, at most 50000 (`truncated: true` past that). Cached for
   5 s. 404 for an unknown repo.
+- `GET /_files?repo=<key>&dir=<path>`: `{"repo", "dir", "stats": {"<name>":
+  [lines, mtime]}}` for the files directly in folder `path` (`.`: the repo's
+  root), for the directory view; `lines` is `null` for a binary file. 404 for
+  a missing folder, `..` or `.git`.
 - `GET /<repo>/<path>[?head=N]`: the file, ignored ones too. A folder URL
   serves its `index.html` or `plan.html` (redirected to end in `/`).
   `head=N`: only its first N bytes, as is. `X-File-Size`: its whole size.
@@ -128,6 +167,8 @@ The last 100 files served are watched: a change sends `/<repo>/<path>`
   of the terminals the stream watches. See Terminals.
 - `issues`: `{"ref": "CO-12"}` or `{"project": "<key>", "repo": "<repo>"}`,
   on each change of an issue, or of a project or a repo's labels. See Issues.
+- `map` (only with `?agents`): the parts of the last `/_map` gone stale,
+  `["map"]` (all of it), `["agents"]` and/or `["groups"]`. See GET /_map.
 - `: ping` every 15 s. No event on connect: fetch the GETs first.
 
 The browser allows only 6 HTTP/1.1 connections per host, and every open
@@ -136,6 +177,61 @@ injected script and the app (`/_events?agents&stream=<id>`, with `&open` in
 the main window) store theirs in `window.DOCS_EVENTS`; the agents widget uses
 the page's, else, in an app frame, the app's. A doc page holds one stream;
 an app window (main or popped out) one, its doc frames none.
+
+## GET /_map[?days=N][&repo=R][&part=agents|groups]
+
+The project map: every repo's files with size, class, history and links,
+built from the repos on each request (`jmpdsk/map/`). Paths are workspace
+paths, `<repo>/<path>`. `repo=R` (repeatable): only those repos.
+`part=agents`: `{"agents": [...]}` only, as below; agents touch files often.
+`part=groups`: `{"groups": [...], "hidden": [...]}` only.
+
+```json
+{"repos": [{"key": "jmpdsk", "head": "<git HEAD or null>"}],
+ "files": [{"path": "jmpdsk/jmpdsk/issues.py", "lines": 1185, "bytes": 45012,
+            "class": "code", "lang": "py",
+            "churn": {"commits": 12, "added": 300, "deleted": 80, "last": 1765630000}}],
+ "deps": [{"from": "<path>", "to": "<path>"}],
+ "cycles": [["<folder>", "<folder>"]],
+ "coupling": [{"a": "<path>", "b": "<path>", "n": 7, "score": 0.6}],
+ "issues": [{"id": "JD-12", "title": "...", "status": "doing", "files": ["<path>"]}],
+ "docs": [{"doc": "<path>", "files": ["<path>"]}],
+ "agents": [{"session": "<id>", "title": "...", "run": true,
+             "files": {"<path>": {"read": 1765630000, "edit": 1765630100}}}],
+ "bulk": ["asset", "data", "generated"],
+ "groups": [{"dir": "cbang/src", "name": "vendor", "kids": ["boost", "sqlite3.c"], "hidden": true}],
+ "hidden": ["cbang/src/re2"],
+ "since": 1757854000}
+```
+
+- `class`: `code`, `test`, `doc`, `data`, `generated`, `config` or `asset`,
+  from git attributes (`linguist-generated`, ...), names, folders and content.
+- `churn`: commits since `since` (`days`, default 90), following renames;
+  absent on a file without any.
+- `deps`: imports between files of one repo (Python, JS, Vue, C, C++).
+  `cycles`: folders that import each other.
+- `bulk`: classes big by nature, damped on the map and left out of
+  `coupling`.
+- `coupling`: files changed together in at least 5 commits; bulk files left
+  out.
+- `issues`: open issues naming the file; `status` is `todo`, `blocked`,
+  `doing`, `review` or `done`. `docs`: docs naming it. `agents`: files
+  sessions read or edited in the last day; `run` while working.
+- `groups`: named groups of siblings (`kids`, names in folder `dir`);
+  `hidden` leaves its members off the map. `hidden` (top level): folders
+  and files left off the map. Saved in `.jmpdsk/map.json` beside the workspace file.
+
+Files, imports and doc links are cached per file size and mtime, history
+per HEAD, so a repeated request is fast. After a request, while an app
+window listens on `/_events?agents`, the server checks each second for
+edited, added or removed files and a moved HEAD (`"map"`) and files agents
+touched (`"agents"`), and sends one `map` event per part until that part is
+fetched again. Saving the groups sends `"groups"`.
+
+## POST /_map/groups
+
+`{"groups": [...], "hidden": [...]}` as in GET /_map: replaces them all.
+Answers the saved value; 400 when malformed.
 
 ## Agents
 
@@ -402,7 +498,8 @@ Label   {"repo", "name", "color": "#d73a4a", "description"}
   by, old}]`, oldest first: each edit's time, author and the text it
   replaced.
 - `closed`: the time of the last close, null when open.
-- Times are ISO 8601 UTC. Nothing is deleted: close as `not planned`.
+- Times are ISO 8601 UTC. Nothing is deleted (close as `not planned`), but a
+  whole repo's issues (`DELETE /_issues/repos/<repo>`).
 
 Requests:
 
@@ -437,10 +534,14 @@ Requests:
   `GET` the url serves it. Names: letters, digits, `_` and `-`.
 - `GET /_issues/projects` → `{projects}`, flat, parents first.
 - `POST /_issues/projects?repo=` `{"project": {key, parent, ...}}` → the
-  project, in its parent's repo.
+  project, in its parent's repo. No `title`: the key is the title.
 - `PATCH /_issues/projects/<key>?repo=` `{field: value, ...}` → the project: any
-  of `key`, `parent` (same repo), `title`, `body`, `doc`, `state`, `next`,
-  `chart`. A repo's key, parent, prefix and sites are the workspace's.
+  of `key` (its issues stay), `parent` (same repo), `title`, `body`, `doc`,
+  `state`, `next`, `chart`. A repo's key, parent, prefix and sites are the
+  workspace's.
+- `DELETE /_issues/projects/<key>?repo=` → `{}`: its issues (one `edit`
+  event each) and subprojects go to its parent. 400 on a repo, or if an
+  issue's key is taken there.
 - `GET /_issues/labels?repo=|site=` → `{labels}`: the repo's (key or
   prefix), else every repo's, by repo and name.
 - `PUT /_issues/labels/<repo>/<name>` `{name, color, description}`, all
@@ -464,6 +565,26 @@ Requests:
   question) and, when settled, an answer `{q: choice}` with notes
   `{q: rejected}`; settled is closed completed. `when`: that item depends on
   the decision.
+- `GET /_issues/export?repo=` → a repo's issues as one file, to move them to
+  another workspace: `{"format": "jmpdsk-issues", "version": 1, repo, prefix,
+  exported, projects, labels, issues}`. The repo (key or prefix) must be in
+  the workspace. `projects`: the repo's row and its projects, `{key, parent,
+  title, body, doc, state, next, chart}`. `labels`: `{name, color,
+  description}`. `issues`: by number, each `{n, key, project, parent, title,
+  body, priority, size, labels, state, resolution, anchor, chart, depends,
+  refs, author, created, updated, closed, events, shots}`; `events` the
+  thread as `GET /_issues/<ref>` has it, `shots` `[{name, created, data}]`,
+  `data` the image in base64 (null if its file is missing).
+- `POST /_issues/import?repo=` `{an export}` → `{repo, issues, events,
+  dropped}`. One transaction. The issues keep their numbers, threads,
+  authors and times; projects and labels are the file's. The file's repo
+  must be in the workspace with the same prefix and no issues; `repo`, if
+  given, must be it; else 400. A parent, dependency or issue ref outside the
+  file is dropped; `dropped` lists them (`JD-2 depends on CO-1`).
+- `DELETE /_issues/repos/<repo>` → `{repo, issues}`: the repo's issues with
+  their events, links and screenshots, its projects and labels, deleted for
+  good; then it is removed from the workspace file (if listed). Other repos'
+  links to them go too.
 - `GET /_issues/progress` → progress.json built from the store, the reverse:
   projects under the repos, each with its `repo` (ids are per repo), items
   with parts from children, edges and `when` from dependencies, decisions
@@ -479,8 +600,9 @@ The author is the session's title for a request with `X-Jmpdsk-Session:
 <session id>` (the CLI sends `$CLAUDE_CODE_SESSION_ID`), else its id;
 without the header `owner`.
 
-`jmpdsk issue list|search|show|new|comment|set|project|label|ask|import`: see `jmpdsk issue
---help` and AGENTS.md.
+`jmpdsk issue list|search|show|new|comment|set|project|label|ask|export|import`: see `jmpdsk issue
+--help` and AGENTS.md. `jmpdsk issue export <repo> > file.json` and `jmpdsk issue import
+file.json` move a repo's issues; `import` takes a progress.json too.
 
 ## Remote actions
 
@@ -669,10 +791,33 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   the original path exists.
 - `/_remote/delete` `{id}` → `{}`. Deletes an archived session's
   `<id>.jsonl` and `<id>/` for good. 404 unless archived.
+- `/_remote/import?cwd=<dir>`, the body a session export (not JSON) →
+  `{sessions: [{id, title, cwd, archived}], artifacts: [{id, title, kind,
+  at, kept}], skipped: [{id, title, why}]}`. Each session goes under the
+  project dir of its new cwd: the export's `root` moved to `cwd` (default:
+  where it was). Every path under the old root, in its files, is
+  rewritten. Archived sessions come back archived. A file or folder
+  artifact goes to its path with the root moved, if it was under it, else
+  to `~/.local/share/jmpdsk/artifacts/<id>/`; something already there is
+  kept (`kept`) and registered instead. Proxies are registered as they
+  were; one whose id is taken is skipped. Each keeps its session, title
+  and archived state; its id may change. 409 naming the session ids that
+  exist here; 400 when it is not an export.
 
 ### GET
 
 - `/_remote/dirs` → `["<folder>/<dir>", ...]`: the folders beside the workspace file.
+- `/_remote/export?ids=<id>,<id>&cwd=<dir>&agent=<id>` → a session export,
+  `application/gzip`: sessions `ids` and, with `cwd`, every session (live
+  or archived) whose cwd is `<dir>` or below. A `.tar.gz` of
+  `manifest.json` (`{version: 1, root, sessions: [{id, title, cwd,
+  archived, artifacts}]}`; `root`: `cwd`, else the sessions' common folder;
+  `artifacts`: the session's registry entries, its agents' too, each with
+  `missing` when its path is gone), then each session's `<id>.jsonl` and
+  `<id>/` (subagents, tool results), and each file or folder artifact's
+  contents in `artifacts/<id>/`. 500 with
+  the error for an unknown id. `jmpdsk session export [--cwd DIR] [ID...] >
+  file` and `jmpdsk session import <file> [--cwd NEW]` call these.
 - `/_remote/commands?cwd=<dir>&agent=<id>` → `[{name, description, hint}]`: the slash
   commands the CLI offers there, without a model call; cached per directory.
   Insert as `/<name> `.
@@ -694,8 +839,8 @@ The owner's shell (`$SHELL`,
 else `/bin/bash`) in a pseudo-terminal, `TERM=xterm-256color`, started in
 the workspace's folder, with `JMPDSK_URL` (see Clients). A terminal lives until it is closed or jmpdsk exits
 (the shells get SIGHUP when their terminals close); its id is unknown to the
-next server. Its output is counted in bytes from 0, across restarts; the
-last 4 MB are kept for viewers catching up.
+next server, unless it is configured. Its output is counted in bytes from 0,
+across restarts; the last 4 MB are kept for viewers catching up.
 
 - `POST /_remote/terminal/new` `{cols?, rows?}` → `{id}`.
 - `POST /_remote/terminal/write` `{id, data, binary?}` → `{}`: keyboard input,
@@ -708,21 +853,33 @@ last 4 MB are kept for viewers catching up.
 - `POST /_remote/terminal/rename` `{id, name}` → `{}`: the name the app
   shows instead of the shell's title; `""` shows the title again. Kept by
   restart.
+- `POST /_remote/terminal/configure` `{id, name, cwd, cmd}` → `{}`: saves
+  it in `.jmpdsk/terminals.json` beside the workspace file, with its name,
+  folder `cwd` (relative to the workspace's folder; 400 if no such folder)
+  and startup command `cmd` (may be `""`). Its restarts, and each jmpdsk
+  start before any browser connects, run a new shell in `cwd` with `cmd`
+  typed in, so Ctrl+C leaves the shell. If `cwd` is gone: in the
+  workspace's folder, without `cmd`. It keeps its id, so its tabs find it again. `{id}` alone: not saved
+  any more.
 - `POST /_remote/terminal/close` `{id}` → `{}`: SIGHUP to the shell's
-  process group, SIGKILL after 2 s.
-- `GET /_remote/terminal/list` → `[{id, name, title, cwd, exit, started}]`,
+  process group, SIGKILL after 2 s. Drops its configuration.
+- `GET /_remote/terminal/list` → `[{id, name, title, cwd, exit, started, conf}]`,
   oldest first: `name` as renamed (else `""`), `title` the shell's last OSC
   0/2 title (else `""`), `cwd` its folder as of its last output (Linux;
-  elsewhere the first one's), `exit` as below, `started` Unix time.
-- `POST /_remote/terminal/watch` `{stream, id, at?}` → `{}`: the `/_events`
-  stream `stream` (its `?stream=`) follows terminal `id` from byte `at`;
-  without `at` it stops. 404 when no such stream is open: watch again on the
+  elsewhere the first one's), `exit` as below, `started` Unix time (a
+  configured terminal's of this server), `conf` `{cwd, cmd}` if configured,
+  else `null`.
+- `POST /_remote/terminal/watch` `{stream, id, at?, started?}` → `{}`: the
+  `/_events` stream `stream` (its `?stream=`) follows terminal `id` from byte
+  `at`, from 0 when `started` (that of the output the client has) is not the
+  terminal's; without `at` it stops. 404 when no such stream is open: watch again on the
   stream's open event (a reconnect is a new stream). The stream's `terminal`
   events, per watched terminal: its state first and on every change, then its
   output from the offset, ~50 events/s at most, up to 256 KB each:
 
 ```json
-{"id": "<id>", "exit": null}           // running; the exit code once it
+{"id": "<id>", "exit": null, "started": 1765630000.5}
+                                       // running; the exit code once it
                                        // exited (128 + n: killed by signal n)
 {"id": "<id>", "at": 1024, "data": "<base64>"}  // output from byte at
 {"id": "<id>", "gone": true}           // closed, or this server never had it
@@ -730,7 +887,8 @@ last 4 MB are kept for viewers catching up.
 
 `at` is past the asked offset when that much output is no longer kept.
 The app keeps each terminal's output in IndexedDB (`jmpdsk-terminals`,
-about the last 100,000 lines) and asks from where it ends.
+about the last 100,000 lines) and asks from where it ends; a new `started`
+clears it.
 Of the windows showing a terminal only the one with the focus sends input,
 so a query (cursor position, colors) gets one answer.
 

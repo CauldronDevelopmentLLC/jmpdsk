@@ -1,9 +1,14 @@
 // Repo files: each repo's list (/_files), fetched on first use and kept; a
 // file is at /<repo>/<path>.  File refs in text (repo/path:10-20) and tab
-// items: "file:<repo>/<path>" with #L10 or #L10-L20, or a page's #anchor.
+// items: "file:<repo>/<path>" with #L10 or #L10-L20, or a page's #anchor;
+// folders "dir:<repo>/<path>".
 import {computed, shallowReactive} from 'vue'
+import {memo} from './format.js'
 import {workspace} from './store.js'
 import {layout} from './layout.js'
+import {openDialog} from './dialog.js'
+import RepoDialog from '../components/RepoDialog.vue'
+import RemoveRepoDialog from '../components/RemoveRepoDialog.vue'
 
 export const repoKeys = computed(() => (workspace.value.repos || []).map(r => r.key))
 export const lists = shallowReactive({})  // by repo: {files, all, truncated}
@@ -17,6 +22,12 @@ export function load(repo, all = layout.allFiles) {
 // Every repo's list, each fetched once
 export const loadAll = () => Promise.all(repoKeys.value.map(k => pending[k] || load(k)))
 export const refresh = () => Promise.all(repoKeys.value.map(k => load(k)))
+
+// Add a folder beside the workspace file as a repo, change one or take one
+// out; the workspace event brings the new list
+export const addRepo = () => openDialog(RepoDialog)
+export const editRepo = name => openDialog(RepoDialog, {repo: workspace.value.repos.find(r => r.key === name)})
+export const removeRepo = name => openDialog(RemoveRepoDialog, {repo: name})
 
 // Loaded files by base name: [[repo, path]]
 const byName = computed(() => {
@@ -59,6 +70,13 @@ export function parseItem(item) {
     url: `/${repo}/${path}`.replace(/[^/]+/g, encodeURIComponent)}
 }
 
+// A folder item: "dir:<repo>/<path>", the repo's root "dir:<repo>"; parsed {repo, path}
+export const dirItem = (repo, path) => 'dir:' + repo + (path ? '/' + path : '')
+export const parseDir = item => {
+  const [repo, ...p] = item.slice(4).split('/')
+  return {repo, path: p.join('/')}
+}
+
 // A url path (/repo/path#anchor) of a repo file as a file item; else undefined
 export function itemOfUrl(u) {
   const [p, hash = ''] = (u || '').split(/(?=#)/), [repo, path] = splitUrl(decodeURIComponent(p))
@@ -90,9 +108,9 @@ const REF = String.raw`(?::(\d+)(?:-(\d+))?|#L(\d+)(?:-L(\d+))?|(#[\w-]+))?`
 const RE = new RegExp(String.raw`<pre\b[\s\S]*?</pre>|<a\b([^>]*)>([\s\S]*?)</a>|<[^>]*>|(?<![\w/.~:-])([\w.~/-]*[\w-])` +
   REF + String.raw`(?![\w/-])`, 'g')
 const HREF = new RegExp(String.raw`\bhref="([^"#:?]+)` + REF + '"')
-export const linkFiles = html => html.replace(RE, (m, attrs, text, ...t) => {
+export const linkFiles = memo(html => html.replace(RE, (m, attrs, text, ...t) => {
   const [p, a, b, la, lb, anchor = ''] = attrs === undefined ? t : attrs.match(HREF)?.slice(1) || []
   if (!p || !/[/.]/.test(p)) return m
   const f = fileOf(p), l = (a ?? la) && [+(a ?? la), +(b ?? lb ?? a ?? la)]
   return f ? `<a class="ag-ref" href="/#view=${encodeURIComponent(fileItem(...f, l, anchor))}" target="_blank">${text ?? m}</a>` : m
-})
+}), () => byName.value)

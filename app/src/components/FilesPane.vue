@@ -1,18 +1,25 @@
 <!-- The Files pane: each repo's files as a tree, its folders rendered when
-     open.  The filter (words of the path) lists the matching files instead. -->
+     open; right-click a folder to open it in a tab.  The filter (words of the
+     path) lists the matching files instead. -->
 <script setup>
 import {computed, ref, watch} from 'vue'
 import {layout, openItem, popOut, sansLines, toggle} from '../lib/layout.js'
-import {fileItem, lists, loadAll, refresh, repoKeys, wordMatch} from '../lib/files.js'
+import {dirItem, editRepo, fileItem, lists, loadAll, refresh, removeRepo, repoKeys, wordMatch} from '../lib/files.js'
 import {viewerOf} from '../lib/viewers.js'
 import TreeHead from './TreeHead.vue'
 import Icon from './Icon.vue'
+import ContextMenu from './ContextMenu.vue'
 
 defineProps({sel: String})
 watch(repoKeys, loadAll, {immediate: true})
 watch(() => layout.allFiles, refresh)
 const find = ref(''), MAX = 200  // filter hits shown per repo
 const repoOpen = r => layout.open['r:' + r] !== false
+const menu = ref(null)  // right-click on a repo or folder: {x, y, items}
+const openMenu = (e, items) => menu.value = {x: e.clientX, y: e.clientY, items}
+const repoItems = r => [['settings', 'Settings…', () => editRepo(r)],
+  ['trash', 'Remove from workspace', () => removeRepo(r)]]
+const dirItems = (r, x) => [['popout', 'Open', () => openItem(dirItem(r, x.key.slice(0, -1)))]]
 
 // A file list as folders: {dirs: Map of name to folder, files}
 function treeOf(files) {
@@ -52,15 +59,18 @@ function click(e, r, x) {
 <template>
   <input v-model="find" class="find" placeholder="Filter by path" @keydown.esc="find = ''">
   <template v-for="x in repos" :key="x.r">
-    <TreeHead :label="x.r" :open="repoOpen(x.r) || !!find.trim()" @toggle="layout.open['r:' + x.r] = !repoOpen(x.r)"/>
+    <TreeHead :label="x.r" :open="repoOpen(x.r) || !!find.trim()" @toggle="layout.open['r:' + x.r] = !repoOpen(x.r)"
+      @contextmenu.prevent="openMenu($event, repoItems(x.r))"/>
     <div v-for="f in x.rows" :key="f.key" class="file" :class="{sel: sansLines(sel) === fileItem(x.r, f.path)}"
         :style="{paddingLeft: 1.1 + (f.depth || 0) * .9 + 'rem'}" :title="f.path"
-        @click="e => click(e, x.r, f)" @auxclick.middle="f.path && popOut(fileItem(x.r, f.path))">
+        @click="e => click(e, x.r, f)" @auxclick.middle="f.path && popOut(fileItem(x.r, f.path))"
+        @contextmenu="e => f.folder && (e.preventDefault(), openMenu(e, dirItems(x.r, f)))">
       <Icon :n="f.folder ? f.open ? 'folderOpen' : 'folder' : viewerOf(f.name).icon"/><span>{{ f.name }}<i
         v-if="f.dir" class="ag-mut"> {{ f.dir }}</i></span></div>
     <p v-if="x.more > 0" class="ag-mut none">{{ x.more }} more; refine the filter.</p>
     <p v-if="lists[x.r]?.truncated && repoOpen(x.r)" class="ag-mut none">Only the first {{ lists[x.r].files.length }} files.</p>
   </template>
+  <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null"/>
   <p v-if="!repos.length" class="ag-mut none">{{ find.trim() ? 'No match.' : 'No repos.' }}</p>
 </template>
 

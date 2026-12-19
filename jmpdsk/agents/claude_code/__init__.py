@@ -1,9 +1,10 @@
 '''Claude Code: sessions and agents from ~/.claude/projects, hooks,
 transcripts, timers and plan usage; sessions driven by the Claude Agent SDK, each on an account (key.py), and the Claude login
-(login.py).  Settings: "agents": {"claude": {"api_key_env" | "api_key_file"
-| "api_key" | "openrouter_key_env" | ...: ...}} in the workspace file.'''
+(login.py); export and import of sessions (transfer.py).  Settings:
+"agents": {"claude": {"api_key_env" | "api_key_file" | "api_key" |
+"openrouter_key_env" | ...: ...}} in the workspace file.'''
 import threading
-from . import key, limits, login, remote, sessions, settings
+from . import key, limits, login, remote, sessions, settings, transfer
 from ... import approvals, workspace
 
 ID, NAME, DEFAULT = 'claude', 'Claude Code', True
@@ -16,8 +17,8 @@ def on_statusline(d):
 
 
 HOOKS = {'/_hook': sessions.on_hook, '/_statusline': on_statusline}
-POST = dict(remote.POST, login = login.login, logout = login.logout)
-GET = dict(remote.GET, commands = lambda q: remote.slash_commands(q['cwd']),
+POST = dict(remote.POST, login = login.login, logout = login.logout, **{'import': transfer.import_})
+GET = dict(remote.GET, export = transfer.export, commands = lambda q: remote.slash_commands(q['cwd']),
   accounts = lambda q: dict(accounts = key.available(), default = key.default(),
     current = remote.accounts.get(q.get('parent'))),
   models = lambda q: remote.models(q.get('cwd') or workspace.folder))

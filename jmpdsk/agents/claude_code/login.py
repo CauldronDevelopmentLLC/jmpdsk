@@ -8,6 +8,7 @@ from ...core import bump, cond
 
 TIMEOUT = 600
 status = {}  # "auth status": loggedIn, authMethod, email, ...
+expired = False  # a session failed to authenticate: "auth status" only sees that credentials exist
 changed = threading.Event()  # login or logout: check status and limits now
 current = None  # the running login: proc, fd, out, url
 
@@ -36,7 +37,20 @@ def refresh():
 
 def info():
   'For /_agents: logged in, how, as whom.'
-  return {k: status.get(k) for k in ('loggedIn', 'authMethod', 'email', 'subscriptionType')}
+  i = {k: status.get(k) for k in ('loggedIn', 'authMethod', 'email', 'subscriptionType')}
+  return dict(i, loggedIn = i['loggedIn'] and not expired, expired = expired)
+
+
+AUTH_FAILED = re.compile(r'Failed to authenticate|HTTP 401')
+
+def result(error):
+  'A subscription turn ended, with error or None: the login failed, or works.  Hold cond.'
+  global expired
+  e = bool(AUTH_FAILED.search(error)) if error else False
+  if error and not e: return  # another failure tells nothing
+  if e != expired:
+    expired = e
+    bump('agents')
 
 
 ANSI = re.compile(r'\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]')
@@ -53,7 +67,9 @@ def read(c):
       cond.notify_all()
   c['proc'].wait()
   os.close(c['fd'])
-  with cond: cond.notify_all()
+  with cond:
+    if not c['proc'].returncode: result(None)
+    cond.notify_all()
   changed.set()
 
 
@@ -109,6 +125,7 @@ def login(q):
 def logout(q):
   try: r = subprocess.run([cli(), 'auth', 'logout'], capture_output = True, timeout = 30)
   except (OSError, subprocess.SubprocessError) as e: return 500, dict(error = str(e))
+  with cond: result(None)
   changed.set()
   refresh()
   msg = (r.stdout + r.stderr).decode().strip()

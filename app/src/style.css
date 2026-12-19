@@ -44,15 +44,7 @@ select, input, textarea { font: inherit; font-size: .82rem; color: var(--w-ink);
   border-top: 1px solid var(--w-rule); }
 .ag-msg.assistant { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--w-rule);
   border-radius: 6px; background: var(--w-surface); line-height: 1.5; }
-.ag-msg.assistant, .ag-out { white-space: normal; }
-.ag-msg.assistant p, .ag-out p { margin: .7rem 0; }
-.ag-msg.assistant .ag-h, .ag-out .ag-h { font-weight: 700; }
-.ag-msg.assistant ul, .ag-msg.assistant ol, .ag-out ul, .ag-out ol { margin: .25rem 0; padding-left: 1.4rem; }
-.ag-msg.assistant code, .ag-out code { font-size: .85em; padding: 0 3px; border-radius: 3px; background: var(--w-sunk); }
-.ag-msg.assistant pre, .ag-out pre { margin: .35rem 0; }
-.ag-msg.assistant blockquote, .ag-out blockquote { margin: .35rem 0; padding-left: .75rem; border-left: 3px solid var(--w-rule); }
-.ag-md-t { border-collapse: collapse; margin: .35rem 0; font-size: .82rem; }
-.ag-md-t th, .ag-md-t td { border: 1px solid var(--w-rule); padding: 2px 6px; text-align: left; vertical-align: top; }
+.ag-msg.assistant { white-space: normal; }
 .ag-tx details { margin: 2px 0; }
 .ag-tx summary { cursor: pointer; font-family: ui-monospace, monospace; font-size: .8rem;
   color: var(--w-muted); }
@@ -126,6 +118,29 @@ b[data-who], .card-h b { color: var(--who); }
 
 .ag-out { margin: 4px 0 0; padding: 4px 8px; border-radius: 4px; background: var(--w-surface); }
 .ag-cmd summary { cursor: pointer; font-family: ui-monospace, monospace; font-size: .85rem; }
+
+/* Markdown (lib/format.js markdown()): docs, issues and transcripts alike */
+.md { line-height: 1.55; }
+.md h1 { font-size: 1.6rem; margin: .2rem 0 .8rem; }
+.md h2 { font-size: 1.25rem; margin: 1.4rem 0 .5rem; padding-bottom: .2rem; border-bottom: 1px solid var(--w-rule); }
+.md h3 { font-size: 1.05rem; margin: 1.1rem 0 .4rem; }
+.md h4, .md h5, .md h6 { font-size: 1rem; margin: 1rem 0 .4rem; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 1rem 0; }
+.md ul, .md ol { margin: .4rem 0; padding-left: 1.5rem; }
+.md code { font-size: .88em; padding: 0 3px; border-radius: 3px; background: var(--w-sunk); }
+.md pre { margin: .5rem 0; padding: .6rem .8rem; border-radius: 4px; background: var(--w-sunk); overflow-x: auto;
+  white-space: pre; font-size: .85rem; }
+.md pre code { padding: 0; background: none; }
+.md .code { position: relative; }
+.md .code-copy { position: absolute; top: 4px; right: 4px; opacity: 0; background: var(--w-surface); }
+.md .code:hover .code-copy, .md .code-copy:focus-visible { opacity: 1; }
+.md .code-copy svg { width: 14px; height: 14px; }
+.md blockquote { margin: .5rem 0; padding-left: .8rem; border-left: 3px solid var(--w-rule); color: var(--w-muted); }
+.md table { border-collapse: collapse; margin: .6rem 0; font-size: .9rem; }
+.md th, .md td { border: 1px solid var(--w-rule); padding: 3px 8px; text-align: left; vertical-align: top; }
+.md img { max-width: 100%; }
 
 /* Highlighted code (lib/highlight.js): the light theme's colors, in dark mode the dark one's */
 .shiki span { color: var(--shiki-light); font-style: var(--shiki-light-font-style);

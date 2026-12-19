@@ -1,0 +1,218 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Project map: build plan</title>
+<link rel="stylesheet" href="/_/widgets.css">
+<script src="/_/widgets.js"></script>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Same tokens as docs/issues.html and camotics-online/docs/send-to-controller.html */
+:root {
+  --bg: #f2f4f6;
+  --surface: #ffffff;
+  --sunk: #e8ecf0;
+  --ink: #151a20;
+  --muted: #56616d;
+  --rule: #d3d9e0;
+
+  /* Layers */
+  --c-saas: #2360b4;    /* JmpSaaS engine */
+  --c-app: #c45a0e;     /* CAMotics Online app */
+  --c-worker: #7044b5;  /* camotics worker */
+  --c-cbang: #2f7480;   /* cbang */
+  --c-store: #8a6a12;   /* storage */
+  --c-ext: #6f7780;     /* external services */
+  --c-sbx: #a8325a;     /* sbx sandbox */
+
+  --t-saas: color-mix(in srgb, var(--c-saas) 11%, var(--surface));
+  --t-app: color-mix(in srgb, var(--c-app) 11%, var(--surface));
+  --t-worker: color-mix(in srgb, var(--c-worker) 11%, var(--surface));
+  --t-cbang: color-mix(in srgb, var(--c-cbang) 11%, var(--surface));
+  --t-store: color-mix(in srgb, var(--c-store) 11%, var(--surface));
+  --t-ext: color-mix(in srgb, var(--c-ext) 9%, var(--surface));
+  --t-sbx: color-mix(in srgb, var(--c-sbx) 10%, var(--surface));
+
+  --ok: #1f7a4a;
+  --warn: #a86a00;
+
+  --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.125rem;
+  --step-2: 1.5rem;
+  --step-3: 2.25rem;
+  --step-4: 3.25rem;
+
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1317;
+    --surface: #171c22;
+    --sunk: #0b0e12;
+    --ink: #e3e8ed;
+    --muted: #98a3af;
+    --rule: #2a323b;
+    --c-saas: #6ea2f2;
+    --c-app: #f0964d;
+    --c-worker: #ad8bf0;
+    --c-cbang: #6fbcc6;
+    --c-store: #d4b45a;
+    --c-ext: #9aa2ab;
+    --c-sbx: #ec7fa0;
+    --ok: #5cc48a;
+    --warn: #e2b04a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1317;
+  --surface: #171c22;
+  --sunk: #0b0e12;
+  --ink: #e3e8ed;
+  --muted: #98a3af;
+  --rule: #2a323b;
+  --c-saas: #6ea2f2;
+  --c-app: #f0964d;
+  --c-worker: #ad8bf0;
+  --c-cbang: #6fbcc6;
+  --c-store: #d4b45a;
+  --c-ext: #9aa2ab;
+  --c-sbx: #ec7fa0;
+  --ok: #5cc48a;
+  --warn: #e2b04a;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--step-0)/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 10;
+  background: var(--bg);
+}
+
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.1; margin: 0; }
+h1 { font-size: var(--step-4); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: var(--step-3); font-weight: 600; }
+h3 { font-size: var(--step-2); font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+code, kbd { font-family: var(--font-mono); font-size: 0.88em; }
+:not(pre) > code { background: var(--sunk); padding: 0.1em 0.35em; border-radius: 4px; }
+a { color: var(--c-saas); }
+:focus-visible { outline: 2px solid var(--c-app); outline-offset: 2px; }
+
+.eyebrow {
+  font: 600 var(--step--1)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+/* Tables */
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: var(--step--1); }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+th {
+  font: 600 var(--step--1)/1.2 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+/* This page: one column, headings spaced as sections */
+body { max-width: 1072px; margin: 0 auto; padding-bottom: 96px; }
+h1 { margin: 48px 0 12px; }
+h2 { margin: 64px 0 16px; padding-top: 14px; border-top: 2px solid var(--ink); }
+h3 { margin: 28px 0 10px; }
+p, li { max-width: 78ch; }
+p { margin: 0 0 12px; }
+td:first-child { font-weight: 600; }
+ol.decisions > li { margin-bottom: 12px; }
+.rec { display: block; margin-top: 2px; color: var(--muted); }
+.rec::before { content: "Recommend: "; font-weight: 600; color: var(--ink); }
+</style>
+<body>
+<nav data-toc></nav>
+
+<h1>Project map: build plan</h1>
+<p>Builds the map proposed in <a href="project-map.html">the research</a> (JD-62)
+as the <code>jmpdsk/map</code> module and a map tab in the app.</p>
+
+<h2>Status</h2>
+<div class="owner-summary">
+<ul>
+<li>All six research defaults are accepted.</li>
+<li>The skeleton and the data contract are in place.</li>
+<li>Six tracks run in parallel: scan, history, dependencies, links, layout, view.</li>
+<li>Then one agent integrates, and a reviewer checks the whole.</li>
+<li class="decide">Waiting on you: nothing yet.</li>
+</ul>
+</div>
+
+<h2>Milestones</h2>
+<div data-progress-chart="map"></div>
+
+<hr class="agent-divider">
+
+<h2>Design</h2>
+<p>The server sends data only; the app lays it out and draws it. Nothing is
+stored, so the map cannot drift from the code.</p>
+<ul>
+<li><b>Contract:</b> the JSON of <code>GET /_map</code>, in
+  <code>jmpdsk/jmpdsk/map/__init__.py</code>. Paths are workspace paths,
+  <code>&lt;repo&gt;/&lt;path&gt;</code>. Change it only through the coordinator.</li>
+<li><b>Server:</b> <code>jmpdsk/jmpdsk/map/</code>: <code>scan.py</code>,
+  <code>history.py</code>, <code>deps.py</code>, <code>links.py</code>;
+  <code>build()</code> assembles them.</li>
+<li><b>App:</b> <code>jmpdsk/app/src/lib/maplayout.js</code> (pure layout) and
+  <code>MapView.vue</code> (drawing, zoom, views).</li>
+<li><b>Tests:</b> one file per track, <code>jmpdsk/tests/test_map_&lt;track&gt;.py</code>,
+  and a node test for the layout.</li>
+</ul>
+
+<h2>Milestone details</h2>
+<div data-item="A"><h3>A. Scan</h3><p>Files with lines, bytes, class and language;
+generated and data files found automatically. Scan, imports and doc links
+are cached per file size and mtime, so a rebuild reads only changed files.</p></div>
+<div data-item="B"><h3>B. History</h3><p>Churn following renames, living files only;
+change coupling without mass commits.</p></div>
+<div data-item="C"><h3>C. Dependencies</h3><p>Own import scanner for Python,
+JS/Vue and C/C++; folder cycles.</p></div>
+<div data-item="D"><h3>D. Links</h3><p>Issues, docs and agents to files; a per-session
+record of files read and edited.</p></div>
+<div data-item="E"><h3>E. Layout</h3><p>Deterministic ordered binary split:
+a folder's kids, in name order, are cut in two across the longer side. Cuts
+come from file counts, weights only slide them, so edits never reshuffle the
+map. sqrt(lines) area, bulk files damped; stability test.</p></div>
+<div data-item="F"><h3>F. View</h3><p>Canvas map tab with deep zoom, labels by
+zoom, the views and click-through.</p></div>
+<div data-item="G"><h3>G. Integrate</h3><p>Caching, live refresh over
+<code>/_events</code> (agents' touches refetch only the agents part), docs.
+After A to F.</p></div>
+<div data-item="R"><h3>R. Review</h3><p>Read-only review of the module. After G.</p></div>
+
+<h2>Risks</h2>
+<ul>
+<li>Speed on large repos: git log and line counts must be cached.</li>
+<li>Contract drift between tracks: one owner of the contract.</li>
+<li>Layout jumps as code changes: the stability test guards it.</li>
+</ul>
+
+<h2>References</h2>
+<ul><li><a href="project-map.html">Project map research</a> (JD-62)</li></ul>
+</body>

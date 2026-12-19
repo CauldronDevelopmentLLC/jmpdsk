@@ -5,10 +5,13 @@ watch asked for, the last RING bytes kept for catching up.  Closing hangs up the
 GRACE).  When jmpdsk exits the masters close and the shells get SIGHUP.  A
 restart runs a new shell in the last one's directory.  The list (names the
 user gives, titles from OSC 0/2, folders, states) goes out as "terminals" on
-/_events.  See API.md, "Terminals".'''
+/_events.  A configured terminal is saved in .jmpdsk/terminals.json beside
+the workspace file, {id: {name, cwd, cmd}}: its shells, also the one each
+jmpdsk start runs (resume), start in cwd with cmd typed in, if cwd is there.  See API.md,
+"Terminals".'''
 import base64, fcntl, json, os, re, secrets, select, signal, struct, subprocess, termios, threading, time
-from . import workspace
-from .core import bump, cond
+from . import issues, workspace
+from .core import bump, cond, read_json
 
 RING = 4 << 20   # bytes kept per terminal
 BATCH = 256 << 10  # most bytes per event
@@ -19,7 +22,8 @@ watches = {}  # /_events stream id -> {terminal id: [sent offset, state version]
 
 
 def listing():
-  with cond: return [dict(id = t.id, name = t.name, title = t.title, cwd = t.cwd, exit = t.exit, started = t.started)
+  with cond: return [dict(id = t.id, name = t.name, title = t.title, cwd = t.cwd, exit = t.exit, started = t.started,
+    conf = t.conf)
     for t in sorted(terms.values(), key = lambda t: t.started)]
 
 
@@ -27,28 +31,34 @@ def size(fd, cols, rows): fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH'
 
 
 class Term:
-  def __init__(self, cols, rows):
-    self.id, self.cwd, self.buf, self.total, self.v = secrets.token_hex(6), workspace.folder, bytearray(), 0, 0
+  def __init__(self, cols, rows, id = None, name = '', conf = None):
+    self.id, self.cwd, self.buf, self.total, self.v = id or secrets.token_hex(6), workspace.folder, bytearray(), 0, 0
     self.lock, self.exit = threading.Lock(), None  # lock: fd, which the reader closes
-    self.name, self.title, self.started = '', '', time.time()
+    self.name, self.title, self.started = name, '', time.time()  # started: this run's output, see watch
+    self.conf = conf  # configured: {cwd, cmd}
     self.start(cols, rows)
 
   def start(self, cols, rows):
-    'A new shell in cwd (the workspace folder if cwd is gone), read by its own thread.'
+    '''A new shell in cwd, a configured one's in its folder with its command
+    typed in, read by its own thread.  If cwd is gone: in the workspace
+    folder, without the command.'''
+    if self.conf: self.cwd = self.conf['cwd']
     m, s = os.openpty()
     size(m, cols, rows)
     env = dict(os.environ, TERM = 'xterm-256color', COLORTERM = 'truecolor')
     spawn = lambda cwd: subprocess.Popen([os.environ.get('SHELL') or '/bin/bash'], stdin = s, stdout = s,
       stderr = s, cwd = cwd, env = env, start_new_session = True,
       preexec_fn = lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))  # job control needs a terminal
+    cmd = self.conf and self.conf['cmd']
     try:
       try: self.proc = spawn(self.cwd)
-      except FileNotFoundError: self.proc = spawn(workspace.folder)
+      except FileNotFoundError: self.proc, cmd = spawn(workspace.folder), None
     except OSError:
       os.close(m)
       raise
     finally: os.close(s)
     self.fd = m
+    if cmd: os.write(m, (cmd + '\n').encode())
     threading.Thread(target = self.pump, args = (m, self.proc), daemon = True).start()
 
   def pump(self, fd, proc):
@@ -87,6 +97,24 @@ class Term:
         except OSError: pass
     kill(signal.SIGHUP)
     threading.Timer(GRACE, kill, (signal.SIGKILL,)).start()
+
+
+def path(): return os.path.join(issues.folder(), 'terminals.json')
+
+
+def save():
+  'Write the configured terminals.  Hold cond.'
+  d = {t.id: dict(name = t.name, **t.conf) for t in sorted(terms.values(), key = lambda t: t.started) if t.conf}
+  os.makedirs(issues.folder(), exist_ok = True)
+  with open(path() + '.tmp', 'w') as f: json.dump(d, f, indent = 1)
+  os.replace(path() + '.tmp', path())
+
+
+def resume():
+  'Start the configured terminals, with their ids: their tabs reconnect.'
+  for i, c in read_json(path()).items():
+    t = Term(80, 24, i, c.get('name', ''), dict(cwd = c['cwd'], cmd = c.get('cmd', '')))
+    with cond: terms[i] = t
 
 
 def find(q):
@@ -140,6 +168,23 @@ def rename(q):
   if not t: return 404, dict(error = 'No such terminal')
   with cond:
     t.name = q.get('name', '').strip()
+    if t.conf: save()
+    bump('terminals')
+  return 200, {}
+
+
+def configure(q):
+  '''Name it and save it to start in folder cwd (from the workspace folder)
+  with command cmd; without cwd, not saved any more.'''
+  t, cwd = find(q), q.get('cwd')
+  if not t: return 404, dict(error = 'No such terminal')
+  if cwd is not None:
+    cwd = os.path.normpath(os.path.join(workspace.folder, os.path.expanduser(cwd.strip())))
+    if not os.path.isdir(cwd): return 400, dict(error = 'No such folder: ' + cwd)
+  with cond:
+    if cwd is None: t.conf = None
+    else: t.name, t.conf = q.get('name', '').strip(), dict(cwd = cwd, cmd = q.get('cmd', '').strip())
+    save()
     bump('terminals')
   return 200, {}
 
@@ -147,23 +192,26 @@ def rename(q):
 def close(q):
   with cond:
     t = terms.pop(q['id'], None)
+    if t and t.conf: save()
     bump('terminals')
   if t: t.hangup()
   return 200, {}
 
 
 def watch(q):
-  'Follow terminal id on /_events stream from offset at; without at, stop.'
+  '''Follow terminal id on /_events stream from offset at, from 0 when the
+  output there is of another run (started); without at, stop.'''
   with cond:
-    w = watches.get(q['stream'])
+    w, t = watches.get(q['stream']), terms.get(q['id'])
     if w is None: return 404, dict(error = 'No such stream')
     if q.get('at') is None: w.pop(q['id'], None)
-    else: w[q['id']] = [int(q['at']), -1]
+    else: w[q['id']] = [0 if t and q.get('started') not in (None, t.started) else int(q['at']), -1]
     cond.notify_all()
   return 200, {}
 
 
-POST = {'terminal/' + f.__name__: f for f in (new, write, resize, restart, rename, close, watch)}
+POST = {'terminal/' + f.__name__: f for f in (new, write, resize, restart, rename, configure, close,
+  watch)}
 
 
 def news(w):
@@ -185,7 +233,7 @@ def output(w):
       continue
     if t.v != s[1]:
       s[1] = t.v
-      msg += event(dict(id = i, exit = t.exit))
+      msg += event(dict(id = i, exit = t.exit, started = t.started))
     start = t.total - len(t.buf)
     at = min(max(s[0], start), t.total)  # behind the ring: skip ahead
     d = bytes(t.buf[at - start:at - start + BATCH])

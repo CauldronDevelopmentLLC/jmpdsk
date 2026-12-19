@@ -19,3 +19,6 @@ export function closeDialog(v) {
 
 export const confirm = (text, ok) => openDialog(ConfirmDialog, {text, ok})
 export const fail = text => openDialog(ConfirmDialog, {text, ok: 'OK', error: true})
+export const tell = text => openDialog(ConfirmDialog, {text, ok: 'OK', info: true})
+// A line of text, starting as value; falsy when cancelled or blank
+export const ask = (text, value, ok) => openDialog(ConfirmDialog, {text, value, ok})

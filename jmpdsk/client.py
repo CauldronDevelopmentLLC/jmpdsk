@@ -1,5 +1,5 @@
-'''Requests to the running server: jmpdsk hook, status, statusline, account
-and session, and those of jmpdsk artifact.  To $JMPDSK_URL (set in the
+'''Requests to the running server: jmpdsk hook, status, statusline, account,
+session and restart, and those of jmpdsk artifact.  To $JMPDSK_URL (set in the
 sessions and terminals a server starts), else the URL in DIR/url (the last
 server started), else https://localhost:8253, with the token; the self-signed
 cert.pem, if any, is the CA.'''
@@ -27,9 +27,14 @@ def request(method, path, data = None, timeout = 10):
 
 def call(method, path, body = None, timeout = 10):
   'A request to the running server: (its URL, the JSON answer).  Exits on errors.'
+  return base(), json.loads(fetch(method, path, body and json.dumps(body).encode(), timeout))
+
+
+def fetch(method, path, data = None, timeout = 10):
+  'A request to the running server: the answer.  Exits on errors.'
   url = base()
   try:
-    with request(method, path, body and json.dumps(body).encode(), timeout) as r: return url, json.load(r)
+    with request(method, path, data, timeout) as r: return r.read()
   except urllib.error.HTTPError as e:
     try: msg = json.load(e)['error']
     except (ValueError, KeyError): msg = f'{e.code} {e.reason}'
@@ -86,6 +91,19 @@ def statusline():
   post('/_statusline', data)
 
 
+def restart(yes = False):
+  '''jmpdsk restart: the server stops its sessions and terminals, and its
+  supervisor starts it again.  With sessions working, asks first unless yes.'''
+  url, a = call('GET', '/_agents')
+  busy = [s['title'] or s['id'][:8] for s in a['sessions'] if s['state'] == 'working']
+  if busy and not yes:
+    print('These sessions are working; the restart stops them:', *busy, sep = '\n  ', file = sys.stderr)
+    if not (sys.stdin.isatty() and input('Restart? [y/N] ').strip().lower() in ('y', 'yes')):
+      sys.exit('jmpdsk: not restarted')
+  fetch('POST', '/_restart', b'{}')
+  print(f'jmpdsk at {url}: restarting')
+
+
 def remote(method, name, q):
   'A remote action; its JSON answer.  Exits on errors.'
   a = call(method, '/_remote/' + name + ('?' + urlencode(q) if method == 'GET' else ''),
@@ -103,7 +121,8 @@ def poll(name, q, until):
 
 def cli(args):
   '''jmpdsk account list; jmpdsk session new|wait: sessions on other accounts,
-  for agents.  Only when the owner asks.'''
+  for agents.  Only when the owner asks.  jmpdsk session export|import: move
+  sessions to another machine or folder.'''
   parent = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
   p = argparse.ArgumentParser(prog = 'jmpdsk', description = 'Accounts and sessions of the running '
     'server.  Start sessions only when the owner asks.')
@@ -119,6 +138,12 @@ def cli(args):
   n.add_argument('--effort')
   n.add_argument('--issue', help = "e.g. CO-12: the session goes in the issue's thread")
   s.add_parser('wait', help = 'wait for its turn to end; prints its last reply').add_argument('id')
+  x = s.add_parser('export', help = 'write sessions, live and archived, to stdout as a .tar.gz')
+  x.add_argument('ids', nargs = '*', metavar = 'ID')
+  x.add_argument('--cwd', type = os.path.abspath, help = 'every session in this directory or below')
+  i = s.add_parser('import', help = 'add the sessions of an export, archived if they were')
+  i.add_argument('file')
+  i.add_argument('--cwd', type = os.path.abspath, help = 'their new directory; default: the one exported')
   o = p.parse_args(args)
 
   if o.what == 'account':
@@ -136,6 +161,18 @@ def cli(args):
       a = poll('spawned', dict(ask = a['ask']), bool)
     if issue: call('POST', issue + '/sessions', dict(id = a['id'], title = o.prompt.strip().split('\n')[0][:80]))
     print(a['id'])
+  elif o.cmd == 'export':
+    if not o.ids and not o.cwd: p.error('export: give session ids or --cwd')
+    if sys.stdout.isatty(): p.error('export: redirect stdout to a file')
+    q = {k: v for k, v in dict(ids = ','.join(o.ids), cwd = o.cwd).items() if v}
+    sys.stdout.buffer.write(fetch('GET', '/_remote/export?' + urlencode(q), timeout = 300))
+  elif o.cmd == 'import':
+    with open(o.file, 'rb') as f: data = f.read()
+    path = '/_remote/import' + ('?' + urlencode(dict(cwd = o.cwd)) if o.cwd else '')
+    r = json.loads(fetch('POST', path, data, 300))
+    for x in r['sessions']: print(x['id'], x['cwd'] + ' (archived)' * x['archived'], x['title'])
+    for x in r['artifacts']: print('artifact', x['id'], x['at'] + ' (kept)' * x['kept'], x['title'])
+    for x in r['skipped']: print('skipped artifact', x['id'] + ':', x['why'])
   else:
     a = poll('wait', dict(id = o.id), lambda a: not a['running'])
     print(a['reply'])

@@ -3,12 +3,13 @@
 // a new issue's page "issue-new:<project>", a repo's list of issues "issues:<repo>",
 // the board "board" or "board:<repo>".
 import {computed, reactive, shallowRef} from 'vue'
-import {esc} from './format.js'
+import {esc, memo} from './format.js'
 import {addTab, closeTab, layout, select, tabOf} from './layout.js'
 import {linkFiles} from './files.js'
-import {openDialog} from './dialog.js'
+import {fail, openDialog, tell} from './dialog.js'
 import ProjectDialog from '../components/ProjectDialog.vue'
 import LabelsDialog from '../components/LabelsDialog.vue'
+import ProjectsDialog from '../components/ProjectsDialog.vue'
 
 export const projects = shallowRef([])  // flat, parents first
 export const active = shallowRef([])    // every open issue
@@ -50,8 +51,9 @@ const refRe = computed(() => repos.value.length &&
 
 // References in html (not in tags, pre, code or links) become links that open the issue's tab;
 // file paths too (lib/files.js)
-export const linkRefs = html => linkFiles(refRe.value ? html.replace(refRe.value, (m, tag) => tag ? m :
-  `<a class="ag-ref" href="/#view=${encodeURIComponent('issue:' + m)}" target="_blank">${m}</a>`) : html)
+const refs = memo(html => refRe.value ? html.replace(refRe.value, (m, tag) => tag ? m :
+  `<a class="ag-ref" href="/#view=${encodeURIComponent('issue:' + m)}" target="_blank">${m}</a>`) : html, () => refRe.value)
+export const linkRefs = html => linkFiles(refs(html))
 export const linkText = text => linkRefs(esc(text))
 
 // The projects under key, depth first: {p, d}, its children at depth 0
@@ -67,10 +69,12 @@ export const projectOptions = repo =>
 
 // The project dialog: a new one in repo under parent, or project's; the project or nothing
 export const editProject = props => openDialog(ProjectDialog, props)
-// Create (no key) or change a project; the list is fresh when it returns
-export async function saveProject(key, fields) {
-  const r = await api('/_issues/projects' + (key ? '/' + encodeURIComponent(key) : ''),
-    key ? 'PATCH' : 'POST', key ? fields : {project: fields})
+// A repo's projects, like its labels
+export const editProjects = repo => openDialog(ProjectsDialog, {repo})
+// Create (no key), change or delete (no fields) a project of repo; the list is fresh when it returns
+export async function saveProject(repo, key, fields) {
+  const r = await api('/_issues/projects' + (key ? '/' + encodeURIComponent(key) : '') + '?repo=' +
+    encodeURIComponent(repo), key ? fields ? 'PATCH' : 'DELETE' : 'POST', key ? fields : {project: fields})
   if (!r.error) await loadProjects()
   return r
 }
@@ -99,6 +103,26 @@ export async function saveLabel(repo, name, fields) {
   return r
 }
 export const editLabels = repo => openDialog(LabelsDialog, {repo})
+
+// A repo's issues as one file (jmpdsk issue export), downloaded
+export async function exportIssues(repo) {
+  const r = await api('/_issues/export?' + new URLSearchParams({repo}))
+  if (r.error) return fail(r.error)
+  const a = Object.assign(document.createElement('a'), {download: repo + '-issues.json',
+    href: URL.createObjectURL(new Blob([JSON.stringify(r)], {type: 'application/json'}))})
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1e4)
+}
+// A file of exportIssues, picked, into repo, which has no issues
+export async function importIssues(repo) {
+  const f = await new Promise(resolve => Object.assign(document.createElement('input'), {type: 'file',
+    accept: '.json,application/json', onchange: e => resolve(e.target.files[0]), oncancel: () => resolve()}).click())
+  if (!f) return
+  const r = await api('/_issues/import?' + new URLSearchParams({repo}), 'POST', f)
+  if (r.error) return fail(r.error)
+  tell(`Imported ${r.issues} issues into ${repo}.` + (r.dropped.length ?
+    '\nLinks to issues not in the file, dropped:\n' + r.dropped.join('\n') : ''))
+}
 
 // An issue's state as the .st badge shows it, as GitHub's: open, closed
 // (completed) or its other reason (not planned, duplicate)

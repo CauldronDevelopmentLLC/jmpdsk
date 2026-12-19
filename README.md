@@ -44,6 +44,9 @@ fingerprint (see Security). The default workspace file is the one
 `*.jmpdsk` in the current folder. The port is `--port`, else the workspace's `port`, else
 8253. `jmpdsk --help` lists all options.
 
+`jmpdsk restart` (or Restart server in the app) restarts it under a supervisor
+like the sbx template's `serve`; without one it just exits (see API.md).
+
 ## Workspace file
 
 A JSON file, usually `<name>.jmpdsk` (any name works), in the folder that
@@ -63,6 +66,10 @@ holds its repos:
   error. `sites`: the hosts the notes extension files issues from. The
   workspace's folder's subfolders are the directories offered for new
   sessions.
+  The Files pane's + adds a folder beside the workspace file as a repo;
+  right-click a repo for its settings or to remove it: its folder stays;
+  its issues stay, hidden until it's added again, or are deleted for good.
+  Right-click a repo in the Issues pane to export or import its issues.
 - `agents`: the agents to use and their settings (see Agents). Adding or
   removing one needs a restart; settings apply at once.
 - `port`: needs a restart. All other edits apply at once.
@@ -70,6 +77,13 @@ holds its repos:
 The issues live beside the workspace file, in `.jmpdsk/` (`issues.db` and
 `shots/`), whatever the file's name: one store per folder, used by one server
 at a time. A store from before, in `<name>.issues/`, moves there on start.
+To move a repo's issues to another workspace: `jmpdsk issue export <repo> >
+file.json`, add the repo there with the same prefix, `jmpdsk issue import
+file.json` against that server (or the repo's right-click menu in the app).
+Configured terminals (right-click a terminal's tab, Configure…: name,
+folder, startup command) are saved there too, in `terminals.json`; each
+jmpdsk start starts them again, with the command typed in if the folder
+is still there.
 
 ## Claude Code settings
 
@@ -179,6 +193,16 @@ with a key, token totals too.
   tab when already open. Lock a tab (right-click) to keep it: it then closes
   only from its menu.
 - **Groups**: 1, 2 or 3 tab groups side by side. Drag the dividers to resize.
+- **Map**: the Map button in Files shows every repo's files as a zoomable
+  map. Seven views: size, churn, dependencies, coupling, shared (imported
+  by many), issues and agents; live agents show as a dot in each. It updates
+  as files, commits, issues and agents change. Click a file for its card
+  (file, issues, docs, agents; Ctrl+click: a browser tab), double-click to
+  open it, click a folder to zoom in; Esc or empty map closes the card.
+  Right-click a file or folder to hide it; Shift+drag over siblings to hide
+  or group them, and right-click a group's member to hide, rename or ungroup
+  it. The Hidden menu shows them again. Saved in the workspace
+  (`.jmpdsk/map.json`).
 - **Driving a session**, in its tab:
   - **Send**: Enter sends, Shift+Enter is a new line. Up and Down walk past
     prompts. `/` lists the slash commands. Pick model, effort and
@@ -194,6 +218,13 @@ with a key, token totals too.
     box to edit and send. Rewind also archives the original. Files stay as
     they are.
   - **Archive / Restore**: moves a session to `~/.claude/archive` and back.
+  - **Export / Import**: right-click a session, Export, to download it with
+    its subagents and artifacts. Import sessions (Agents pane) adds them
+    here, optionally in another folder: paths in them follow, so
+    `claude --resume` works.
+    From a shell: `jmpdsk session export [--cwd DIR] [ID...] > s.tar.gz`
+    (`--cwd`: every session in DIR or below, archived too), then
+    `jmpdsk session import s.tar.gz [--cwd NEW]` on the other machine.
   - A session active elsewhere in the last 3 minutes (e.g. in VS Code) asks
     before you send.
 
@@ -240,6 +271,7 @@ jmpdsk shows your transcripts and runs Claude with full tool access. Only holder
   new name, delete `cert.pem` and `key.pem`.
 - **Plain HTTP**: `--http` only on a loopback `--host` (`--insecure` allows
   it anywhere; the token then crosses the network in the clear).
+  `--http-port N` adds plain HTTP on `127.0.0.1:N` beside HTTPS.
 - Browsers can only POST from jmpdsk's own pages (the `Origin` check).
 - The files live in `~/.config/jmpdsk/` (`$JMPDSK_CONFIG`), readable by
   you only.

@@ -1,13 +1,14 @@
-<!-- Usage across the top; the tree on the left; 1 to 3 tab groups -->
+<!-- The header across the top; the tree on the left; 1 to 3 tab groups -->
 <script setup>
 import {ref, watchEffect} from 'vue'
 import {connect, workspace, pageTitle, notifyWaiting, openAsk, iconDot} from './lib/store.js'
 import {layout, openItem, selTab} from './lib/layout.js'
 import {zoomKeys} from './lib/zoom.js'
 import {openDialog} from './lib/dialog.js'
+import {copyText} from './lib/clipboard.js'
+import I from './lib/icons.js'
 import {watchClosed} from './lib/terminal.js'
 import UsageHeader from './components/UsageHeader.vue'
-import WaitingBanner from './components/WaitingBanner.vue'
 import CertBanner from './components/CertBanner.vue'
 import SidePanel from './components/SidePanel.vue'
 import TabGroup from './components/TabGroup.vue'
@@ -38,9 +39,18 @@ function resizeGroup(i, dx) {
   b.size -= d
 }
 
+// A code block's copy button: its code, a check for a moment after each copy
+const copyCode = c => copyText(c.nextElementSibling.textContent).then(() => {
+  c.innerHTML = I.check
+  clearTimeout(c.timer)
+  c.timer = setTimeout(() => c.innerHTML = I.copy, 1500)
+}, () => {})
+
 // Image links in transcripts open in a dialog; this also keeps a summary from toggling.
 // Issue and doc references open their tab; with Ctrl, alone in a browser tab.
 function click(e) {
+  const c = e.target.closest('button.code-copy')
+  if (c) return copyCode(c)
   const r = e.target.closest('a.ag-ref')
   if (r && !e.ctrlKey && !e.metaKey) {
     e.preventDefault()
@@ -57,7 +67,6 @@ function click(e) {
   <div class="app" @click="click">
     <UsageHeader/>
     <CertBanner/>
-    <WaitingBanner/>
     <div class="body">
       <SidePanel :style="{width: layout.left + 'px'}"/>
       <Grip @move="resizeLeft"/>

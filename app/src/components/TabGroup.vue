@@ -1,14 +1,15 @@
 <!-- A tab group: its tab strip and the tabs' views.  Every view stays mounted
      so docs and transcripts keep their state and scroll position. -->
 <script setup>
-import {computed, onBeforeUnmount, ref} from 'vue'
+import {computed, ref} from 'vue'
 import {layout, closeTab, moveTab, popOut, sansLines, select} from '../lib/layout.js'
-import {itemInfo} from '../lib/store.js'
+import {itemInfo, nodes, waitsOf} from '../lib/store.js'
 import Icon from './Icon.vue'
 import TermName from './TermName.vue'
 import TabView from './TabView.vue'
+import ContextMenu from './ContextMenu.vue'
 import {pct, zoomTab} from '../lib/zoom.js'
-import {closeTerm} from '../lib/terminal.js'
+import {closeTerm, configure} from '../lib/terminal.js'
 
 const props = defineProps({gi: Number})
 const g = computed(() => layout.groups[props.gi])
@@ -16,6 +17,11 @@ const info = t => t.item ? itemInfo(t.item) : {icon: 'add', title: 'New tab'}
 // A terminal's tab asks first while its shell runs
 const term = t => t.item?.startsWith('term:') && t.item.slice(5)
 const close = t => term(t) ? closeTerm(term(t)) : closeTab(props.gi, t)
+// An agent's or session's tab: waiting on the owner, or working
+const status = t => {
+  const x = nodes.value.get(t.item)
+  return x && (waitsOf(x).length ? 'wait' : ['working', 'running'].includes(x.st) && 'run')
+}
 const naming = ref(null)  // the tab whose terminal is being renamed
 
 // Drag tabs within and between groups.  While dragging, docs' iframes ignore
@@ -23,14 +29,14 @@ const naming = ref(null)  // the tab whose terminal is being renamed
 // Right-click menu: the tab's other actions
 const menu = ref(null)  // {x, y, t}
 const openMenu = (e, t) => menu.value = {x: e.clientX, y: e.clientY, t}
-const closeMenu = () => menu.value = null
-const act = f => {f(menu.value.t); closeMenu()}
-const esc = e => e.key === 'Escape' && closeMenu()
-addEventListener('pointerdown', closeMenu)
-addEventListener('keydown', esc)
-addEventListener('blur', closeMenu)
-onBeforeUnmount(() => {removeEventListener('pointerdown', closeMenu); removeEventListener('keydown', esc)
-  removeEventListener('blur', closeMenu)})
+const items = t => [
+  ...t.item ? [['reload', 'Reload', () => t.n = (t.n || 0) + 1],
+    ['popout', 'Open in its own browser tab', () => popOut(t.item)]] : [],
+  ...term(t) ? [['edit', 'Rename…', () => naming.value = t.id],
+    ['settings', 'Configure…', () => configure(term(t))]] : [],
+  ['zoomIn', 'Zoom in', () => zoomTab(t, 1), true], ['zoomOut', 'Zoom out', () => zoomTab(t, -1), true],
+  ['search', `Reset zoom (${pct(t.zoom)})`, () => zoomTab(t, 0)],
+  [t.locked ? 'unlock' : 'lock', t.locked ? 'Unlock' : 'Lock', () => t.locked = !t.locked], ['x', 'Close', () => close(t)]]
 
 const DND = 'application/x-jmpdsk-tab'
 const over = ref(null)  // tab id, or 'end', under the pointer
@@ -61,7 +67,7 @@ function drop(e, beforeId = null) {
     <div class="strip" :class="{over: over === 'end'}" @dragover="dragOver($event, 'end')"
         @dragleave.self="over = null" @drop="drop($event)">
       <div v-for="t in g.tabs" :key="t.id" class="tab"
-          :class="{sel: t.id === g.sel, over: over === t.id, locked: t.locked}"
+          :class="[status(t), {sel: t.id === g.sel, over: over === t.id, locked: t.locked}]"
           :title="info(t).title + (t.zoom ? ' · ' + pct(t.zoom) : '')" :data-tab="t.id" :draggable="naming !== t.id" @dragstart="dragStart($event, t)" @dragend="dragEnd"
           @dragover.stop="dragOver($event, t.id)" @drop.stop="drop($event, t.id)"
           @click="select(gi, t)" @auxclick.middle="t.locked || close(t)" @contextmenu.prevent="openMenu($event, t)">
@@ -72,17 +78,7 @@ function drop(e, beforeId = null) {
         <button v-else class="ag-icon x" title="Close" @click.stop="close(t)"><Icon n="x"/></button>
       </div>
     </div>
-    <div v-if="menu" class="menu" :style="{left: menu.x + 'px', top: menu.y + 'px'}" @pointerdown.stop>
-      <button v-if="menu.t.item" @click="act(t => t.n = (t.n || 0) + 1)"><Icon n="reload"/>Reload</button>
-      <button v-if="menu.t.item" @click="act(t => popOut(t.item))"><Icon n="popout"/>Open in its own browser tab</button>
-      <button v-if="term(menu.t)" @click="act(t => naming = t.id)"><Icon n="edit"/>Rename…</button>
-      <button @click="zoomTab(menu.t, 1)"><Icon n="zoomIn"/>Zoom in</button>
-      <button @click="zoomTab(menu.t, -1)"><Icon n="zoomOut"/>Zoom out</button>
-      <button @click="act(t => zoomTab(t, 0))"><Icon n="search"/>Reset zoom ({{ pct(menu.t.zoom) }})</button>
-      <button @click="act(t => t.locked = !t.locked)"><Icon :n="menu.t.locked ? 'unlock' : 'lock'"/>{{
-        menu.t.locked ? 'Unlock' : 'Lock' }}</button>
-      <button @click="act(close)"><Icon n="x"/>Close</button>
-    </div>
+    <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="items(menu.t)" @close="menu = null"/>
     <div class="views" :class="{over: over === 'view'}" @dragover="dragOver($event, 'view')"
         @dragleave.self="over = null" @drop="drop($event)">
       <!-- t.n counts reloads: a new key remounts the view -->
@@ -102,22 +98,18 @@ function drop(e, beforeId = null) {
   border-right: 1px solid var(--w-rule); cursor: pointer; color: var(--w-muted); }
 .tab .ic { flex: none; }
 .tab .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab .zoom { flex: none; font-size: .7rem; color: var(--w-muted); }
+.tab .zoom { flex: none; font-size: .7rem; opacity: .75; }
 .tab.sel { background: var(--w-surface); color: var(--w-ink); margin-bottom: -1px; }
+/* Agent status: working green, waiting on you amber */
+.tab.run { --st: var(--w-ok); }
+.tab.wait { --st: var(--w-warn); }
+.tab:is(.run, .wait) { background: var(--st); color: var(--w-surface); }  /* as the board's boxes */
 .group.active .tab.sel { box-shadow: inset 0 2px 0 var(--w-saas); }
 /* Locked: closed only from its menu; its icon is colored */
 .tab.locked > .ic { color: var(--w-saas); }
 /* Close, or a locked tab's lock: on hover only, over the title's end */
 .tab .x { position: absolute; right: 4px; padding: 2px; display: none; background: inherit; }
 .tab:hover .x { display: grid; }
-.tab:not(.sel) .x { background: var(--w-sunk); }
-.tab.sel .x { background: var(--w-surface); }
-.menu { position: fixed; z-index: 50; display: flex; flex-direction: column; padding: 4px 0; min-width: 12rem;
-  background: var(--w-surface); border: 1px solid var(--w-rule); border-radius: 6px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / .18); font-size: .85rem; }
-.menu button { display: flex; gap: 8px; align-items: center; padding: 4px 12px; border: 0; background: none;
-  color: var(--w-ink); font: inherit; text-align: left; cursor: pointer; }
-.menu button:hover { background: color-mix(in srgb, var(--w-saas) 14%, transparent); }
 .views { position: relative; flex: 1; min-height: 0; }
 .views > .off { visibility: hidden; }
 .empty { margin: 1rem 1.25rem; }

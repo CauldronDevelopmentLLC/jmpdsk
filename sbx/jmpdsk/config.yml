@@ -1,0 +1,59 @@
+# jmpdsk with Brave as its front-end: "server" runs jmpdsk on the sandbox's
+# workspace, "browser" a Brave signed in to it.  They share a private network
+# and no port is exposed, so only that Brave reaches jmpdsk.  To reach it from
+# the host's 127.0.0.1 too, add to the sandbox's config.yml (HTTPS: 8253,
+# HTTP: 8254):
+#
+#   use: [_listen]
+#   rules:
+#     _listen:
+#       - listen-port: 8253
+#
+# Install: ln -s ~/projects/jmpdsk/sbx/jmpdsk ~/.config/sbx/templates/jmpdsk
+# The link matters: the update-hook takes the wheel and extension from the
+# repo it points into.
+# Dev mode: with ~/.config/jmpdsk/dev in the server ($SANDBOX_BASE/jmpdsk/dev
+# on the host), jmpdsk runs the source in ~/projects/jmpdsk, so a restart
+# picks up changes without a new wheel; rm it to go back.
+# Restart: jmpdsk restart, or Restart server in the app, restarts jmpdsk and
+# not the containers (serve starts it again), so source changes apply.
+imports: [global]
+# The repos, beside the containers' homes, to fill before the first run
+create-hook: mkdir -p "$SANDBOX_BASE/projects"
+# The containers' networks must match: Brave's "cups" forwards a port
+use: [private-home, cups]
+containers:
+  server:
+    use: [common, _jmpdsk, _config, _projects]
+    command: [/opt/jmpdsk/bin/serve]
+    update-hook: install
+    update-use: [_src]
+  browser:
+    imports: [brave]
+    use: [_jmpdsk, _token]
+    command: [/opt/jmpdsk/bin/browse]
+    wait-port: 8254 # The server, which writes its token before it listens
+    # The containers start together, either may install jmpdsk first
+    update-hook: install && "$SBX_LIB/templates/brave/install" brave-browser
+    update-use: [_src]
+rules:
+  _src:
+    - The repo's wheel and extension, read-only, for the update-hook.
+    - bind: {path: $UPDATE_DIR/../../dist, dst: /src/dist}
+    - bind: {path: $UPDATE_DIR/../../extension, dst: /src/extension}
+  _jmpdsk:
+    - jmpdsk, its extension and this template's scripts, read-only.
+    - bind: {image: jmpdsk, dst: /opt/jmpdsk}
+  # jmpdsk's config, with its token, beside the containers' homes: made in
+  # the server's, it could stop its home being filled on the first run
+  _config:
+    - The server's jmpdsk config.
+    - bind: {path: $SANDBOX_BASE/jmpdsk, dst: $HOME/.config/jmpdsk,
+             create: true, read-write: true}
+  _projects:
+    - The repos and the workspace file, beside the containers' homes.
+    - bind: {path: $SANDBOX_BASE/projects, dst: $HOME/projects, create: true,
+             read-write: true}
+  _token:
+    - The server's jmpdsk config, read-only, for its token.
+    - bind: {path: $SANDBOX_BASE/jmpdsk, dst: /run/jmpdsk, create: true}
