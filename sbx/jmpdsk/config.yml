@@ -9,9 +9,14 @@
 #     _listen:
 #       - listen-port: 8253
 #
-# Install: ln -s ~/projects/jmpdsk/sbx/jmpdsk ~/.config/sbx/templates/jmpdsk
-# The link matters: the update-hook takes the wheel and extension from the
-# repo it points into.
+# Install:
+#
+#   ln -s ~/projects/jmpdsk/sbx/jmpdsk ~/.config/sbx/templates/jmpdsk
+#   ln -s ~/projects/jmpdsk/sbx/images/jmpdsk ~/.config/sbx/images/jmpdsk
+#
+# The image link matters: its install takes the wheel and extension from the
+# repo it points into.  Update: sbx image update jmpdsk, or sbx update
+# <sandbox> for every image the sandbox binds (jmpdsk and brave-browser).
 # Dev mode: with ~/.config/jmpdsk/dev in the server ($SANDBOX_BASE/jmpdsk/dev
 # on the host), jmpdsk runs the source in ~/projects/jmpdsk, so a restart
 # picks up changes without a new wheel; rm it to go back.
@@ -26,23 +31,14 @@ containers:
   server:
     use: [common, _jmpdsk, _config, _projects]
     command: [/opt/jmpdsk/bin/serve]
-    update-hook: install
-    update-use: [_src]
   browser:
     imports: [brave]
     use: [_jmpdsk, _token]
     command: [/opt/jmpdsk/bin/browse]
     wait-port: 8254 # The server, which writes its token before it listens
-    # The containers start together, either may install jmpdsk first
-    update-hook: install && "$SBX_LIB/templates/brave/install" brave-browser
-    update-use: [_src]
 rules:
-  _src:
-    - The repo's wheel and extension, read-only, for the update-hook.
-    - bind: {path: $UPDATE_DIR/../../dist, dst: /src/dist}
-    - bind: {path: $UPDATE_DIR/../../extension, dst: /src/extension}
   _jmpdsk:
-    - jmpdsk, its extension and this template's scripts, read-only.
+    - The jmpdsk image: jmpdsk, its extension and scripts, read-only.
     - bind: {image: jmpdsk, dst: /opt/jmpdsk}
   # jmpdsk's config, with its token, beside the containers' homes: made in
   # the server's, it could stop its home being filled on the first run

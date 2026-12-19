@@ -1,0 +1,8 @@
+# The jmpdsk image, installed from the repo's wheel by "install"
+update-hook: install
+update-use: [_src]
+rules:
+  _src:
+    - The repo's wheel and extension, read-only, for the update-hook.
+    - bind: {path: $UPDATE_DIR/../../../dist, dst: /src/dist}
+    - bind: {path: $UPDATE_DIR/../../../extension, dst: /src/extension}
