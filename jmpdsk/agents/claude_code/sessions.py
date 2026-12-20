@@ -259,6 +259,12 @@ def listing():
   return dict(sessions = out, archived = arch, mine = sorted(remote.mine))
 
 
+def text_of(c):
+  'A message content\'s text: a string, or its text blocks\'.'
+  if isinstance(c, str): return c
+  return '\n'.join(b.get('text', '') if isinstance(b, dict) else str(b) for b in c or [])
+
+
 def context(r, *parts):
   'What the agent was given besides the messages: [name, text] parts.'
   return dict(type = 'context', t = r.get('timestamp'), parts = trim([list(p) for p in parts], 200000))
@@ -280,8 +286,8 @@ def records(data):
       yield context(r, ['System prompt', '\n\n'.join(b.get('text', '') for b in sh.get('system') or [])],
         [f"Tools ({len(sh.get('tools') or [])})", tools])
     elif r.get('type') == 'attachment' and r.get('rendered'):  # context Claude Code adds to a turn
-      yield context(r, [r['attachment'].get('type', '').replace('_', ' '),
-        '\n'.join(x.get('content', '') for x in r['rendered'] if isinstance(x, dict))])
+      yield context(r, [(r.get('attachment') or {}).get('type', '').replace('_', ' '),
+        '\n'.join(text_of(x.get('content')) for x in r['rendered'] if isinstance(x, dict))])
     elif r.get('type') in ('user', 'assistant'):
       out = dict(type = r['type'], t = r.get('timestamp'), uuid = r.get('uuid'),
         message = trim(r.get('message'), 20000))
