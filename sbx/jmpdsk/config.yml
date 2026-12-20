@@ -1,10 +1,13 @@
 # jmpdsk with Brave as its front-end: "server" runs jmpdsk on the sandbox's
-# workspace, "browser" a Brave signed in to it.  They share a private network
-# and no port is exposed, so only that Brave reaches jmpdsk.  To reach it from
-# the host's 127.0.0.1 too, add to the sandbox's config.yml (HTTPS: 8253,
-# HTTP: 8254):
+# workspace, "browser" a Brave signed in to it.  Brave reaches jmpdsk's HTTP
+# port through a link and no port is exposed, so only that Brave reaches
+# jmpdsk.  To reach it from the host's 127.0.0.1 too, add to the sandbox's
+# config.yml (HTTPS: 8253, HTTP: 8254), in the server's section only: at the
+# top level every container would bind the port
 #
-#   use: [_listen]
+#   containers:
+#     server:
+#       use: [_listen]
 #   rules:
 #     _listen:
 #       - listen-port: 8253
@@ -25,7 +28,6 @@
 imports: [global]
 # The repos, beside the containers' homes, to fill before the first run
 create-hook: mkdir -p "$SANDBOX_BASE/projects"
-# The containers' networks must match: Brave's "cups" forwards a port
 use: [private-home, cups]
 containers:
   server:
@@ -34,6 +36,7 @@ containers:
   browser:
     imports: [brave]
     use: [_jmpdsk, _token]
+    link: {server: 8254}
     command: [/opt/jmpdsk/bin/browse]
     wait-port: 8254 # The server, which writes its token before it listens
 rules:
