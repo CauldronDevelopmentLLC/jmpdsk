@@ -3,7 +3,7 @@
 import {h, NOTE, pathOf, urlOf} from './dom.js'
 import {css} from './styles.js'
 import {describe, find, fits} from './anchor.js'
-import {overlay, rectOf} from './overlay.js'
+import {clipped, overlay, rectOf} from './overlay.js'
 import {pick} from './picker.js'
 import {dialog} from './dialog.js'
 import {panel} from './panel.js'
@@ -109,7 +109,7 @@ export async function start({send, onPick}) {
     if (location.pathname !== listed) {listed = location.pathname; pn.render()}
     const issues = S.issues.filter(here).sort((a, b) => (a.created || '').localeCompare(b.created || ''))
     ov.place(S.pins ? issues.map(n => {
-      const el = resolve(n), r = el && rectOf(el, n.anchor.region)
+      const el = resolve(n), r = el && clipped(el, rectOf(el, n.anchor.region))
       if (el && !observed.has(el)) {observed.add(el); ro.observe(el)}
       return r && visible(r) && shown(el, r) && {issue: n, r}
     }).filter(Boolean) : [], ns => edit(ns[0], resolve(ns[0]), false, ns))
@@ -160,8 +160,9 @@ export async function start({send, onPick}) {
     S.outline = el && {el, region: a.region}
     schedule()
     if (!isNew) n = await call({op: 'get', ref: n.ref}) || n  // with its events
-    const projects = isNew && (await call({op: 'projects'}))?.projects || []
-    const r = await dialog(ui, n, {labels: S.labels, crumb, isNew, nav, projects, project: S.project[location.host],
+    const projects = (await call({op: 'projects'}))?.projects || []
+    const r = await dialog(ui, n, {labels: S.labels, crumb, isNew, nav, projects,
+      project: isNew ? S.project[location.host] : n.project,
       rect: el ? rectOf(el, a.region) : new DOMRect(innerWidth / 2 - 170, innerHeight / 3, 0, 0)})
     S.outline = null
     if (r && isNew) {

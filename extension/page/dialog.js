@@ -1,5 +1,5 @@
-// The issue dialog: title, description (plain text), a label and priority; for a new
-// issue its project, from projects (parents first), for an existing one its state (closed: reason),
+// The issue dialog: title, description (plain text), its project, from projects (parents
+// first), a label and priority; for an existing one its state (closed: reason),
 // its last events and a comment box.  nav: [i, of], the issue's place among overlapping
 // ones, with prev/next chevrons that save and switch.  Resolves {fields, comment, step}
 // with the changed fields only and the switch (-1, 1), or null (Esc, Cancel).
@@ -26,7 +26,9 @@ export function dialog(ui, n, {labels, crumb, rect, isNew, nav, projects = [], p
     const comment = !isNew && h('textarea', {rows: 2, placeholder: 'Comment'})
     const depth = {}, tree = projects.map(p =>
       [p.key, '\u00a0\u00a0\u00a0'.repeat(depth[p.key] = p.parent ? depth[p.parent] + 1 : 0) + p.title])
-    const proj = tree.length > 0 && h('select', {title: 'project', className: 'project'}, opts(tree, project))
+    // An issue in a project not listed (another repo's) keeps it: no select
+    const proj = (isNew ? tree.length : tree.some(([k]) => k === project)) &&
+      h('select', {title: 'project', className: 'project'}, opts(tree, project))
     const done = v => {form.remove(); resolve(v)}
     const save = (more = {}, step) => {
       if (!title.value.trim()) return title.focus()

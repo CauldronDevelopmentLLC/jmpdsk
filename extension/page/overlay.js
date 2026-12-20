@@ -12,6 +12,23 @@ export function rectOf(el, region) {
   return new DOMRect(r.x + x * r.width, r.y + y * r.height, w * r.width, hh * r.height)
 }
 
+// The part of r (el's) that shows: cut to the viewport and to each ancestor
+// that clips its overflow, across shadow roots, below <body> (its overflow may
+// be the viewport's) and up to a fixed element (it escapes those above); null
+// when none of it shows
+export function clipped(el, r) {
+  let x0 = Math.max(r.left, 0), y0 = Math.max(r.top, 0)
+  let x1 = Math.min(r.right, innerWidth), y1 = Math.min(r.bottom, innerHeight)
+  for (let e = el; getComputedStyle(e).position !== 'fixed' && (e = e.parentElement || e.getRootNode().host) &&
+      e !== document.body && e !== document.documentElement;) {
+    const s = getComputedStyle(e), b = e.getBoundingClientRect()
+    const l = b.left + e.clientLeft, t = b.top + e.clientTop  // inside the borders, scrollbars excluded
+    if (s.overflowX !== 'visible') {x0 = Math.max(x0, l); x1 = Math.min(x1, l + e.clientWidth)}
+    if (s.overflowY !== 'visible') {y0 = Math.max(y0, t); y1 = Math.min(y1, t + e.clientHeight)}
+  }
+  return x0 <= x1 && y0 <= y1 ? new DOMRect(x0, y0, x1 - x0, y1 - y0) : null
+}
+
 const px = (el, r) => Object.assign(el.style,
   {left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px'})
 
