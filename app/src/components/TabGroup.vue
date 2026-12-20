@@ -3,7 +3,8 @@
 <script setup>
 import {computed, ref} from 'vue'
 import {layout, closeTab, moveTab, popOut, sansLines, select} from '../lib/layout.js'
-import {itemInfo, nodes, waitsOf} from '../lib/store.js'
+import {ctxPct, itemInfo, nodes, waitsOf} from '../lib/store.js'
+import {heat} from '../lib/format.js'
 import Icon from './Icon.vue'
 import TermName from './TermName.vue'
 import TabView from './TabView.vue'
@@ -22,6 +23,8 @@ const status = t => {
   const x = nodes.value.get(t.item)
   return x && (waitsOf(x).length ? 'wait' : ['working', 'running'].includes(x.st) && 'run')
 }
+// An agent's or session's tab: its context use, as a bar along its bottom
+const ctx = t => ctxPct(nodes.value.get(t.item) || {})
 const naming = ref(null)  // the tab whose terminal is being renamed
 
 // Drag tabs within and between groups.  While dragging, docs' iframes ignore
@@ -76,6 +79,8 @@ function drop(e, beforeId = null) {
         <span v-if="t.zoom" class="zoom">{{ pct(t.zoom) }}</span>
         <span v-if="t.locked" class="x" title="Locked: close it from its menu"><Icon n="lock"/></span>
         <button v-else class="ag-icon x" title="Close" @click.stop="close(t)"><Icon n="x"/></button>
+        <span v-if="ctx(t)" class="ag-ctx ctx" :title="`Context ${ctx(t).toFixed(0)}%`"><i
+          :style="{width: ctx(t) + '%', background: heat(ctx(t))}"></i></span>
       </div>
     </div>
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="items(menu.t)" @close="menu = null"/>
@@ -114,6 +119,7 @@ function drop(e, beforeId = null) {
 .views > .off { visibility: hidden; }
 .empty { margin: 1rem 1.25rem; }
 .tab.over { box-shadow: inset 2px 0 0 var(--w-saas); }
+.tab .ctx { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0; }
 .strip.over { box-shadow: inset -2px 0 0 var(--w-saas); }
 .views.over::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: color-mix(in srgb, var(--w-saas) 10%, transparent); outline: 2px dashed var(--w-saas);
