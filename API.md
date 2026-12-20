@@ -277,7 +277,7 @@ and models is no session.
 ```
 
 Times are epoch seconds. `agent`: the id of the kind of agent (in
-`agents`) the session or subagent belongs to. Sessions: last 24 h, plus `keep` ones. An ended Claude
+`agents`) the session or subagent belongs to. Sessions: every one not archived, with all its subagents, however old. An ended Claude
 session that never wrote a transcript is dropped. `busy`: when
 the running tool call started (PreToolUse without PostToolUse yet).
 `stopped`: an unfinished agent that died with its session's process (a
@@ -663,8 +663,8 @@ is killed after 10 minutes.
 
 - `mine`: ids of sessions this server has driven since it started.
 - Sessions this server runs a turn for are `working`, then `idle`. New
-  sessions have `keep: true` and are listed even when older than 24 h;
-  restored ones too.
+  and restored sessions have `keep: true`: listed even before they write a
+  transcript.
 - `archived[]`: every session under `~/.claude/archive/<project dir>/`, not
   in `sessions`. `/_log` reads these too.
 

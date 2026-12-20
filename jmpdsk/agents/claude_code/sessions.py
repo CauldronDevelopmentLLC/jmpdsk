@@ -6,7 +6,7 @@ from datetime import datetime
 import glob, json, os, time
 from . import remote, timers
 from ... import approvals
-from ...core import DAY, read_json, trim
+from ...core import read_json, trim
 from ...map import links
 
 PROJECTS = os.path.realpath(os.path.expanduser('~/.claude/projects'))
@@ -192,15 +192,13 @@ def on_ask(e):
 
 
 def seed():
-  'Rebuild the last 24 h of sessions, agents and live timers from ~/.claude/projects.'
+  'Rebuild every session, its agents and live timers from ~/.claude/projects: none times out.'
   now = time.time()
   for path in glob.glob(PROJECTS + '/*/*.jsonl'):
     t = os.path.getmtime(path)
     agents = [(p, os.path.getmtime(p)) for p in
       glob.glob(path[:-6] + '/subagents/agent-*.jsonl') +
       glob.glob(path[:-6] + '/subagents/workflows/*/agent-*.jsonl')]
-    agents = [(p, at) for p, at in agents if now - DAY < at]
-    if t < now - DAY and not agents: continue
     s = session(os.path.basename(path)[:-6], path, t)
     s['started'] = first_time(path) or t
     s['state'] = 'idle' if now - 3600 < t else 'ended'
@@ -242,10 +240,9 @@ def ghost(s):
 def listing():
   'Sessions and archived sessions for /_agents.  Hold cond.'
   now, arch = time.time(), archived()
-  cut, ids = now - DAY, {a['id'] for a in arch}
+  ids = {a['id'] for a in arch}
   for s in [s for s in sessions.values() if ghost(s)]: del sessions[s['id']]
-  live = [s for s in sessions.values() if s['id'] not in ids and
-    (cut < s['last'] or s.get('keep') or any(cut < a['last'] for a in s['agents'].values()))]
+  live = [s for s in sessions.values() if s['id'] not in ids]  # however old: Archive puts one away
   # A cwd's durable jobs go to its latest open session, unless a session has them
   owner, have = {}, {j for s in live for j in s['timers']}
   for s in live:
@@ -257,7 +254,7 @@ def listing():
       if owner.get(s['cwd']) is s else {}
     out.append(dict(s, account = remote.accounts.get(s['id']), settings = remote.settings.get(s['id']),
       asks = approvals.of(s['id']),
-      agents = [dict(a, asks = approvals.of(s['id'], a['id'])) for a in s['agents'].values() if cut < a['last']],
+      agents = [dict(a, asks = approvals.of(s['id'], a['id'])) for a in s['agents'].values()],
       timers = timers.listing(now, s['timers'], extra)))
   return dict(sessions = out, archived = arch, mine = sorted(remote.mine))
 
