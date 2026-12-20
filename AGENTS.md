@@ -110,6 +110,9 @@ A tool call that needs permission waits until the owner answers in jmpdsk.
 Do not retry around it. A denial may carry the owner's reason: follow it.
 In bypassPermissions mode jmpdsk approves tool calls itself and logs them.
 
+In an sbx sandbox, `$SBX_HELP` says how to ask the owner for more access.
+Read it when you lack access; don't work around the sandbox.
+
 Keep scratch files in a folder of your own (`mktemp -d /tmp/jmpdsk-XXXX`),
 never under `~/.claude` or `/tmp/claude-*`.
 
