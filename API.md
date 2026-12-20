@@ -299,15 +299,21 @@ own expiry for recurring jobs). Durable jobs are also read from
 `<cwd>/.claude/scheduled_tasks.json`. On startup timers are rebuilt from the
 transcripts of the sessions it lists.
 
-### GET /_log?path=<transcript>&offset=<n>
+### GET /_log?path=<transcript>&first=<i>&n=<n>
 
-`{offset, size, lines: [{type, t, message, ask?}]}`. `offset` < 0 (default):
-the last 200 records. User and assistant records, without `isMeta` ones. A
-`system` record with subtype `local_command` (a slash command's output, e.g.
-`/usage`) comes as `{type: "user", t, message: {content: "<text>"}}`; the
-text holds `<command-name>`, `<command-args>` or `<local-command-stdout>`
-tags. Only an agent's transcripts: for Claude, `.jsonl` under
-`~/.claude/projects` or `~/.claude/archive`.
+`{total, first, size, lines: [{type, t, message, ...}]}`: records `first` to
+`first + n` (n: 200 by default, at most 1000) of the transcript's `total`, by
+index; `first` < 0 (default): the last `n`. `size`: the file's bytes. The
+server indexes each transcript once and extends the index as it grows. A
+record: a user or assistant message (`meta: true` for text Claude Code adds,
+`compact: true` for a compaction summary); a message sent during a turn
+(`queued_command`) as a user record; a slash command's output (`system`,
+`local_command`) as `{type: "user", t, message: {content: "<text>"}}` with
+`<command-name>`, `<command-args>` or `<local-command-stdout>` tags; or
+`{type: "context", t, parts: [[name, text]]}`: the system prompt and tools
+when they change, and what Claude Code adds to a turn. Only an agent's
+transcripts: for Claude, `.jsonl` under `~/.claude/projects` or
+`~/.claude/archive`.
 
 ### GET /_image?path=<file>
 
@@ -906,7 +912,7 @@ agent's settings fresh. An agent provides:
 - `listing()` → `{sessions, archived, mine?}`: as in `/_agents`, without
   `agent`.
 - `owns(id)` → true when session (or archived session) `id` is its own.
-- `read_log(path, offset)` → the `/_log` body, or `None` when the file is
+- `read_log(path, first, n)` → the `/_log` body, or `None` when the file is
   not its own.
 - `HOOKS`: `{"/_<path>": f(body)}`, the POST paths it takes events on;
   each answers an empty 200.

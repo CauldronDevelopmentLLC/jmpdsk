@@ -2,8 +2,34 @@
 import {reactive, shallowReactive} from 'vue'
 import {esc, fields, linkImages, markdown, resultText, summary, toolInput} from './format.js'
 
+// A window of a transcript's records: first to last of total, by index (the
+// server's); each entry keeps rec, the index of the record that made it
 export function newLog(path) {
-  return {path, offset: -1, entries: shallowReactive([]), tools: new Map()}
+  return {path, first: 0, last: 0, total: -1, entries: shallowReactive([]), tools: new Map()}
+}
+
+// A stable key per entry, for v-for: entries come and go at both ends
+const keys = new WeakMap()
+let lastKey = 0
+export const keyOf = e => keys.get(e) ?? (keys.set(e, ++lastKey), lastKey)
+
+// Records from index first: after the window's, or before them
+export function addRecords(L, first, records, before = false) {
+  const E = before ? {...L, entries: []} : L  // the same tools: a result loaded before its call finds none
+  records.forEach((r, k) => {
+    const m = E.entries.length
+    addRecord(E, r)
+    for (let j = m; j < E.entries.length; j++) E.entries[j].rec ??= first + k
+  })
+  if (before) L.entries.unshift(...E.entries)
+}
+
+// Keep only the entries of records first to last
+export function keepRecords(L, first, last) {
+  const l = L.entries.filter(e => first <= e.rec && e.rec < last)
+  L.entries.splice(0, L.entries.length, ...l)
+  for (const [id, e] of L.tools) if (!l.includes(e)) L.tools.delete(id)
+  Object.assign(L, {first, last})
 }
 
 function tool(L, b) {
@@ -24,7 +50,18 @@ function tool(L, b) {
 const note = (L, cls, label, body) => L.entries.push({k: 'note', cls, label, html: markdown(body.trim())})
 const tagged = (t, tag) => t.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1].trim()
 
+// Context: the system prompt, tools and what Claude Code adds to a turn, one
+// folded line per run of them, each part folded inside
+function context(L, parts) {
+  let e = L.entries.at(-1)
+  if (e?.cls !== 'context') L.entries.push(e = reactive({k: 'note', cls: 'context', parts: []}))
+  e.parts.push(...parts)
+  e.label = 'Context: ' + [...new Set(e.parts.map(p => p[0].replace(/ \(\d+\)$/, '')))].join(', ')
+  e.html = e.parts.map(([name, text]) => `<details><summary>${esc(name)}</summary><pre>${esc(text)}</pre></details>`).join('')
+}
+
 export function addRecord(L, r) {
+  if (r.type === 'context') return context(L, r.parts)
   const c = r.message?.content
   const msg = (cls, text) => {
     if (!text.trim()) return

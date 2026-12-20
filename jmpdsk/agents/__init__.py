@@ -82,9 +82,9 @@ def action(kind, name, q):
   return getattr(have[0], kind)[name] if have else None
 
 
-def read_log(path, offset):
+def read_log(path, first, n = 200):
   'Transcript records from the agent whose file it is, else None.'
-  return next((r for m in enabled for r in [m.read_log(path, offset)] if r is not None), None)
+  return next((r for m in enabled for r in [m.read_log(path, first, n)] if r is not None), None)
 
 
 def dirs():

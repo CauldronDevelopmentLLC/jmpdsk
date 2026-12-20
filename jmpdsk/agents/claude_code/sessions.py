@@ -3,7 +3,7 @@
 Hooks POST to /_hook.  Archived sessions (~/.claude/archive/<project>/) are
 listed read-only.'''
 from datetime import datetime
-import glob, json, os, time
+import glob, json, os, threading, time
 from . import remote, timers
 from ... import approvals
 from ...core import read_json, trim
@@ -259,6 +259,11 @@ def listing():
   return dict(sessions = out, archived = arch, mine = sorted(remote.mine))
 
 
+def context(r, *parts):
+  'What the agent was given besides the messages: [name, text] parts.'
+  return dict(type = 'context', t = r.get('timestamp'), parts = trim([list(p) for p in parts], 200000))
+
+
 def records(data):
   for line in data.splitlines():
     try: r = json.loads(line)
@@ -269,6 +274,14 @@ def records(data):
     elif r.get('type') == 'attachment' and (r.get('attachment') or {}).get('type') == 'queued_command':
       # A message sent during a turn: the CLI adds it to a tool result, with no user record
       yield dict(type = 'user', t = r.get('timestamp'), message = dict(content = trim(r['attachment'].get('prompt', ''), 20000)))
+    elif r.get('type') == 'api-request-shape':  # written when the system prompt or tools change
+      sh = r.get('shape') or {}
+      tools = '\n\n'.join(f"{t.get('name')}: {t.get('description', '')}" for t in sh.get('tools') or [])
+      yield context(r, ['System prompt', '\n\n'.join(b.get('text', '') for b in sh.get('system') or [])],
+        [f"Tools ({len(sh.get('tools') or [])})", tools])
+    elif r.get('type') == 'attachment' and r.get('rendered'):  # context Claude Code adds to a turn
+      yield context(r, [r['attachment'].get('type', '').replace('_', ' '),
+        '\n'.join(x.get('content', '') for x in r['rendered'] if isinstance(x, dict))])
     elif r.get('type') in ('user', 'assistant'):
       out = dict(type = r['type'], t = r.get('timestamp'), uuid = r.get('uuid'),
         message = trim(r.get('message'), 20000))
@@ -281,20 +294,38 @@ def records(data):
       yield out
 
 
-def read_log(path, offset):
-  '''User and assistant records from a transcript, from offset.  With
-  offset < 0, the last 200 records, read from up to 64 MiB of the tail.'''
+indexes, indexing = {}, threading.Lock()  # transcript path -> [bytes indexed, offsets]
+
+def index(path):
+  'The offsets of a transcript\'s records (each line has at most one), extended as it grows.'
+  size = os.path.getsize(path)
+  with indexing:
+    x = indexes.get(path)
+    if not x or size < x[0]: x = indexes[path] = [0, []]  # new, or rewritten
+    if x[0] < size:
+      with open(path, 'rb') as f:
+        f.seek(x[0])
+        data = f.read(size - x[0])
+      at = x[0]
+      for line in data[:data.rfind(b'\n') + 1].split(b'\n')[:-1]:  # whole lines
+        if next(records(line), None): x[1].append(at)
+        at += len(line) + 1
+      x[0] = at
+    return x[1]
+
+
+def read_log(path, first, n = 200):
+  '''Records first to first + n of a transcript, by index; first < 0: the
+  last n.  total: how many it has; size: its bytes.'''
   path = os.path.realpath(path)
   if not path.startswith((PROJECTS + '/', ARCHIVE + '/')) or not path.endswith('.jsonl'): return
+  offs = index(path)
+  total = len(offs)
+  first = max(0, total - n) if first < 0 else min(first, total)
+  lines = []
   with open(path, 'rb') as f:
+    for o in offs[first:first + n]:
+      f.seek(o)
+      lines += records(f.readline())
     size = os.fstat(f.fileno()).st_size
-    for n in ((4,) if 0 <= offset else (1, 4, 16, 64)):
-      start = min(offset, size) if 0 <= offset else max(0, size - (n << 20))
-      f.seek(start)
-      data = f.read(n << 20) + f.readline()  # whole lines
-      data = data[:data.rfind(b'\n') + 1]
-      end = start + len(data)
-      if offset < 0 and start: data = data[data.find(b'\n') + 1:]  # partial line
-      lines = list(records(data))
-      if 0 <= offset or 200 <= len(lines) or not start: break
-  return dict(offset = end, size = size, lines = lines[-200:] if offset < 0 else lines)
+  return dict(total = total, first = first, size = size, lines = lines)

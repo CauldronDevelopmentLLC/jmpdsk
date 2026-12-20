@@ -108,7 +108,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if url.path == '/_agents':
       with cond: return self.send_json(agents.agents_json())
     if url.path == '/_log':
-      try: log = agents.read_log(q['path'][0], int(q.get('offset', ['-1'])[0]))
+      try: log = agents.read_log(q['path'][0], int(q.get('first', ['-1'])[0]), min(1000, int(q.get('n', ['200'])[0])))
       except (KeyError, ValueError, OSError): log = None
       return self.send_json(log) if log else self.send_error(404)
     if url.path == '/_image': return self.image(q.get('path', [''])[0])
