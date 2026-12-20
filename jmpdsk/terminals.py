@@ -5,10 +5,10 @@ watch asked for, the last RING bytes kept for catching up.  Closing hangs up the
 GRACE).  When jmpdsk exits the masters close and the shells get SIGHUP.  A
 restart runs a new shell in the last one's directory.  The list (names the
 user gives, titles from OSC 0/2, folders, states) goes out as "terminals" on
-/_events.  A configured terminal is saved in .jmpdsk/terminals.json beside
-the workspace file, {id: {name, cwd, cmd}}: its shells, also the one each
-jmpdsk start runs (resume), start in cwd with cmd typed in, if cwd is there.  See API.md,
-"Terminals".'''
+/_events.  Every terminal is saved in .jmpdsk/terminals.json beside the
+workspace file, {id: {name}}, a configured one {id: {name, cwd, cmd}}, and
+started again on each jmpdsk start (resume).  A configured terminal's shells
+start in cwd with cmd typed in, if cwd is there.  See API.md, "Terminals".'''
 import base64, fcntl, json, os, re, secrets, select, signal, struct, subprocess, termios, threading, time
 from . import issues, workspace
 from .core import bump, cond, read_json
@@ -103,17 +103,17 @@ def path(): return os.path.join(issues.folder(), 'terminals.json')
 
 
 def save():
-  'Write the configured terminals.  Hold cond.'
-  d = {t.id: dict(name = t.name, **t.conf) for t in sorted(terms.values(), key = lambda t: t.started) if t.conf}
+  'Write the terminals.  Hold cond.'
+  d = {t.id: dict(name = t.name, **t.conf or {}) for t in sorted(terms.values(), key = lambda t: t.started)}
   os.makedirs(issues.folder(), exist_ok = True)
   with open(path() + '.tmp', 'w') as f: json.dump(d, f, indent = 1)
   os.replace(path() + '.tmp', path())
 
 
 def resume():
-  'Start the configured terminals, with their ids: their tabs reconnect.'
+  'Start the saved terminals, with their ids: their tabs reconnect.'
   for i, c in read_json(path()).items():
-    t = Term(80, 24, i, c.get('name', ''), dict(cwd = c['cwd'], cmd = c.get('cmd', '')))
+    t = Term(80, 24, i, c.get('name', ''), 'cwd' in c and dict(cwd = c['cwd'], cmd = c.get('cmd', '')) or None)
     with cond: terms[i] = t
 
 
@@ -125,6 +125,7 @@ def new(q):
   t = Term(int(q.get('cols', 80)), int(q.get('rows', 24)))
   with cond:
     terms[t.id] = t
+    save()
     bump('terminals')
   return 200, dict(id = t.id)
 
@@ -168,7 +169,7 @@ def rename(q):
   if not t: return 404, dict(error = 'No such terminal')
   with cond:
     t.name = q.get('name', '').strip()
-    if t.conf: save()
+    save()
     bump('terminals')
   return 200, {}
 
@@ -192,7 +193,7 @@ def configure(q):
 def close(q):
   with cond:
     t = terms.pop(q['id'], None)
-    if t and t.conf: save()
+    if t: save()
     bump('terminals')
   if t: t.hangup()
   return 200, {}

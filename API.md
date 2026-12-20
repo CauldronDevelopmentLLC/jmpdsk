@@ -114,7 +114,7 @@ already or a prefix taken, 400 a bad prefix (capitals and digits).
 process group (the sessions) gets SIGTERM, if it leads one, and its terminals
 hang up. It then exits with code 75 (`core.RESTART`) instead of dying by the
 signal. A supervisor that starts it again on 75 makes this a restart: the sbx
-template's `serve` does. Configured terminals come back (see Terminals); open
+template's `serve` does. Terminals come back (see Terminals); open
 pages reconnect and reload their state. Without a supervisor, e.g. a plain
 `jmpdsk serve` on a host, the server just exits.
 
@@ -844,8 +844,10 @@ Errors: `{"error": "..."}` with 400/404/409/500.
 The owner's shell (`$SHELL`,
 else `/bin/bash`) in a pseudo-terminal, `TERM=xterm-256color`, started in
 the workspace's folder, with `JMPDSK_URL` (see Clients). A terminal lives until it is closed or jmpdsk exits
-(the shells get SIGHUP when their terminals close); its id is unknown to the
-next server, unless it is configured. Its output is counted in bytes from 0,
+(the shells get SIGHUP when their terminals close). Every terminal is saved
+in `.jmpdsk/terminals.json` beside the workspace file and started again, with
+its id and name, on each jmpdsk start before any browser connects: a new
+shell in the workspace's folder, or a configured one's (see configure). Its output is counted in bytes from 0,
 across restarts; the last 4 MB are kept for viewers catching up.
 
 - `POST /_remote/terminal/new` `{cols?, rows?}` → `{id}`.
@@ -860,20 +862,19 @@ across restarts; the last 4 MB are kept for viewers catching up.
   shows instead of the shell's title; `""` shows the title again. Kept by
   restart.
 - `POST /_remote/terminal/configure` `{id, name, cwd, cmd}` → `{}`: saves
-  it in `.jmpdsk/terminals.json` beside the workspace file, with its name,
-  folder `cwd` (relative to the workspace's folder; 400 if no such folder)
+  it with its name, folder `cwd` (relative to the workspace's folder; 400 if no such folder)
   and startup command `cmd` (may be `""`). Its restarts, and each jmpdsk
   start before any browser connects, run a new shell in `cwd` with `cmd`
   typed in, so Ctrl+C leaves the shell. If `cwd` is gone: in the
-  workspace's folder, without `cmd`. It keeps its id, so its tabs find it again. `{id}` alone: not saved
-  any more.
+  workspace's folder, without `cmd`. It keeps its id, so its tabs find it again. `{id}` alone: not
+  configured any more.
 - `POST /_remote/terminal/close` `{id}` → `{}`: SIGHUP to the shell's
-  process group, SIGKILL after 2 s. Drops its configuration.
+  process group, SIGKILL after 2 s. No longer saved.
 - `GET /_remote/terminal/list` → `[{id, name, title, cwd, exit, started, conf}]`,
   oldest first: `name` as renamed (else `""`), `title` the shell's last OSC
   0/2 title (else `""`), `cwd` its folder as of its last output (Linux;
-  elsewhere the first one's), `exit` as below, `started` Unix time (a
-  configured terminal's of this server), `conf` `{cwd, cmd}` if configured,
+  elsewhere the first one's), `exit` as below, `started` Unix time (of
+  this server's run), `conf` `{cwd, cmd}` if configured,
   else `null`.
 - `POST /_remote/terminal/watch` `{stream, id, at?, started?}` → `{}`: the
   `/_events` stream `stream` (its `?stream=`) follows terminal `id` from byte

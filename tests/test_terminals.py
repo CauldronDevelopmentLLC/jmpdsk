@@ -1,5 +1,6 @@
 '''Terminals (JD-56): output from an offset on /_events, the list, resize, exit code, restart in the last folder,
-rename, close.  Configured ones (JD-72): saved, started again with jmpdsk with their id, folder and command.'''
+rename, close.  Every one saved and started again with jmpdsk with its id; configured ones (JD-72) with their
+folder and command.'''
 import base64, json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 
 tmp = tempfile.TemporaryDirectory()
@@ -113,7 +114,10 @@ class Terminals(unittest.TestCase):
         dict(id = tid, exit = None, started = t.started))
       self.assertEqual(json.loads(next(l for l in r if l.startswith(b'data: '))[6:])['at'], 0)
     self.assertEqual(self.post('configure', id = tid), (200, {}))  # cleared
-    self.assertEqual((saved(), self.list()[0]['conf'], self.list()[0]['name']), ({}, None, 'dev'))
+    self.assertEqual((saved(), self.list()[0]['conf'], self.list()[0]['name']), ({tid: dict(name = 'dev')}, None, 'dev'))
+    terminals.terms.pop(tid).hangup()  # unconfigured: back in the workspace folder
+    terminals.resume()
+    self.assertEqual((terminals.terms[tid].conf, terminals.terms[tid].cwd), (None, workspace.folder))
     self.post('configure', id = tid, cwd = '', cmd = '')
     self.assertEqual(list(saved()), [tid])
     self.post('close', id = tid)
