@@ -56,6 +56,13 @@ const editing = ref(false), title = ref(''), ed = ref(null), body = ref('')
 // "#" in the description and comment boxes picks an issue, "@" a file
 const bodyTa = ref(), commentTa = ref(), srcs = [issueSource(() => x.value?.repo), fileSource(() => x.value?.repo)]
 const bodyPk = usePicker(body, bodyTa, srcs), commentPk = usePicker(comment, commentTa, srcs)
+
+// Depends on: a ref picked in the box, by words or #ref, is added; x removes one
+const dep = ref(''), depTa = ref()
+const depPk = usePicker(dep, depTa, [{re: /^#?(\S.*)$/, find: w => issueSource(() => x.value.repo).find(w)
+  .then(l => l.filter(i => i.key !== x.value.ref && !x.value.depends.includes(i.key)))}])
+watch(dep, v => /^[A-Z]+-\d+ $/.test(v) && (dep.value = '', setDepends([...x.value.depends, v.trim()])))
+const setDepends = l => set({depends: x.value.depends = l})
 const setBodyTa = el => el && (bodyTa.value = el)  // the one box open, in a card of the thread
 function edit() {
   title.value = x.value.title
@@ -147,7 +154,7 @@ const isIssue = r => /^[A-Z]+-\d+$/.test(r)
 const itemOf = r => isIssue(r) ? 'issue:' + r : r.startsWith('/') ? itemOfUrl(r) : r.startsWith('artifact:') ? r : null
 const label = r => r.startsWith('/') ? base(r) : r.startsWith('artifact:') ? nodes.value.get(r)?.desc || r : r
 const issueOf = r => active.value.find(i => i.ref === r) ?? {state: 'closed'}  // active: every issue not closed
-const links = computed(() => [['Parent', x.value.parent ? [x.value.parent] : []], ['Depends', x.value.depends],
+const links = computed(() => [['Parent', x.value.parent ? [x.value.parent] : []], ['Blocks', x.value.blocks || []],
   ['Children', x.value.children], ['Refs', x.value.refs]].filter(l => l[1].length))
 // A link to a tab item opens its tab; with Ctrl, or in a view of one item, a browser tab
 const hrefOf = item => '/#view=' + encodeURIComponent(item)
@@ -379,6 +386,14 @@ async function setState(s) {
               target="_blank" :title="p.doc" @click.stop="go($event, itemOfUrl(p.doc))">{{ p.title }}</a><template v-else>{{ p.title }}</template></template>
             <template v-if="!project.length">{{ x.repo }}</template>
             <span v-if="x.key" class="ag-mut key"> · {{ x.key }}</span></template></dd>
+          <template v-if="!isNew">
+            <dt>Depends on</dt>
+            <dd class="refs deps"><span v-for="r in x.depends" :key="r">
+              <a :href="hrefOf(itemOf(r))" target="_blank" :title="titles[r] || r" @click="go($event, itemOf(r))">{{ r }}</a>
+              <span class="st" :data-s="stateClass(issueOf(r))">{{ stateText(issueOf(r)) }}</span>
+              <button class="ag-icon" title="Remove" @click="setDepends(x.depends.filter(d => d !== r))"><Icon n="x"/></button></span>
+              <span class="add"><PickList :p="depPk"/><input ref="depTa" v-model="dep" placeholder="Add: words or #ref"></span></dd>
+          </template>
           <template v-for="[name, refs] in links" :key="name">
             <dt>{{ name }}</dt>
             <dd class="refs"><span v-for="r in refs" :key="r">
@@ -488,6 +503,8 @@ dd { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: basel
 .refs { flex-direction: column; gap: 2px; }
 .refs > span { display: flex; gap: 6px; align-items: center; }
 .refs .st { padding: 0 6px; font-size: .72rem; }
+.deps .add { position: relative; }
+.deps input { width: 100%; min-width: 0; font: inherit; font-size: .85rem; }
 dd .lp :deep(button) { flex-wrap: wrap; text-align: left; }
 .gone { margin: 1rem 1.25rem; }
 </style>

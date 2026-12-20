@@ -281,6 +281,7 @@ def issue(r):
     session = r['session'],
     anchor = loads(r['anchor']), chart = loads(r['chart']),
     depends = refs_of('SELECT depends_on FROM deps WHERE issue = ?', i),
+    blocks = refs_of('SELECT issue FROM deps WHERE depends_on = ?', i),  # the issues depending on it
     refs = [x[0] for x in db.execute('SELECT ref FROM refs WHERE issue = ? ORDER BY rowid', (i,))],
     blocked = bool(r['blocked']), children = refs_of('SELECT id FROM issues WHERE parent = ?', i),
     comments = r['comments'], questions = r['questions'],

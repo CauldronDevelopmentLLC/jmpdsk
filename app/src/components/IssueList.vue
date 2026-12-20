@@ -219,7 +219,8 @@ async function act(field, e) {
             project <a @click.stop="setProject(i.project)">{{ i.project }}</a></template></div>
         </div>
         <span class="marks">
-          <span v-if="i.blocked" class="blocked" title="Show these" @click.stop="setStatus('blocked')">blocked</span>
+          <span v-if="i.blocked" class="blocked" :title="'Depends on ' + i.depends.join(', ') + '. Click: show the blocked'"
+            @click.stop="setStatus('blocked')">blocked</span>
           <span v-if="i.questions" class="q" :title="`${i.questions} open question(s)`"><Icon n="alert"/>{{ i.questions }}</span>
           <span class="c" :title="`${i.comments} comment(s)`"><template v-if="i.comments"><Icon n="comment"/>{{ i.comments }}</template></span>
         </span>
