@@ -265,7 +265,7 @@ and models is no session.
    "plan": true,               // a subscription login: plan limits apply
    "usage": {"limits": [{"kind", "group", "percent", "severity", "resets_at",
      "model"}], "updated"},    // {} when plan is false
-   "login": {"loggedIn", "authMethod", "email", "subscriptionType"},
+   "login": {"loggedIn", "authMethod", "email", "subscriptionType", "expired"},
                                // Claude: from `claude auth status`
    "accounts": ["subscription", "api", "openrouter"],  // usable now
    "account": "subscription",  // the default for new sessions
@@ -514,7 +514,8 @@ Requests:
   all of them. `q`: an FTS5 query over title, body and comments. `repo`:
   one repo's (its key); `site`: the repo listing it; `page`: only issues
   whose anchor's page has this path.
-- `GET /_issues/<ref>` → the issue with `events`, oldest first.
+- `GET /_issues/<ref>` → the issue with `events`, oldest first, and
+  `blocks`: the issues that depend on it.
 - `POST /_issues` `{"issue": {...}}` → the issue. `title` and `project`
   (a key), `repo` or `site` (its repo) required; `repo` and `site` are the
   context of `project`. Any field `PATCH` takes. The server sets `ref`,
@@ -656,7 +657,8 @@ fails the turn. The commands/models probes run on the default account.
 
 `login` in `agents[]` is `claude auth status --json`, read at start, every
 150 s and after a login or logout. `authMethod`: `claude.ai` for a
-subscription, `none` when logged out. The CLI is the one the Agent SDK
+subscription, `none` when logged out. `expired`: a subscription session
+failed to authenticate since the last login; `loggedIn` is then false. The CLI is the one the Agent SDK
 bundles, else `claude` on PATH, with the server's config directory
 (`CLAUDE_CONFIG_DIR`, else `~/.claude`).
 

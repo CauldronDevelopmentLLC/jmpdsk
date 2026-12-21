@@ -12,6 +12,8 @@ issues, and the Claude Code agents that work on them.
 - Drives sessions: send, queue, stop, answer questions,
   start new ones, archive.
 
+![jmpdsk: a session asking a question, beside the issue list](docs/screenshot.png)
+
 The HTTP API is in [API.md](API.md).
 
 # For people
@@ -80,10 +82,10 @@ at a time. A store from before, in `<name>.issues/`, moves there on start.
 To move a repo's issues to another workspace: `jmpdsk issue export <repo> >
 file.json`, add the repo there with the same prefix, `jmpdsk issue import
 file.json` against that server (or the repo's right-click menu in the app).
-Configured terminals (right-click a terminal's tab, Configure…: name,
-folder, startup command) are saved there too, in `terminals.json`; each
-jmpdsk start starts them again, with the command typed in if the folder
-is still there.
+Terminals are saved there too, in `terminals.json`; each jmpdsk start
+starts them again, in the workspace's folder. A configured one
+(right-click its tab, Configure…: name, folder, startup command) starts in
+its folder with the command typed in, if the folder is still there.
 
 ## Claude Code settings
 
@@ -173,7 +175,9 @@ models; "Other…" takes any OpenRouter id, e.g.
 **Login**: the header shows the Claude login (`Claude Code: you@… ·
 subscription` or `Not logged in`). **Log in** runs `claude auth login` on
 the server: open the sign-in page it gives, sign in, and paste the code the
-page shows. An unfinished login ends after 10 minutes. **Log out** runs
+page shows. An unfinished login ends after 10 minutes. When a session
+fails to authenticate (e.g. the login ran out), the header shows `Login
+expired`: log in again. **Log out** runs
 `claude auth logout`. With a login the header shows the plan limit bars;
 with a key, token totals too.
 
