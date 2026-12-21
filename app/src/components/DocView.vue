@@ -18,7 +18,8 @@ const src = path + (path.includes('?') ? '&' : '?') + 'noreload' + hash
 let y = 0
 
 const fetchMd = () => fetch(props.url).then(r => r.ok ? r.text() : `# ${r.status} ${r.statusText}`)
-  .then(t => html.value = markdown(t.replace(/^---\n[\s\S]*?\n---\n/, ''), true))  // no front matter
+  .then(t => html.value = markdown(t.replace(/^---\n[\s\S]*?\n---\n/, ''), true,  // no front matter
+    u => new URL(u, location.origin + path).pathname))  // images relative to the doc
 if (md) fetchMd()
 
 watch(changed, paths => {
