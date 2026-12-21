@@ -5,7 +5,7 @@
      one opened from what waits, into view.  A session's own
      messages fork or rewind it to just before them.  Issue refs are links. -->
 <script setup>
-import {computed, nextTick, onMounted, ref, shallowRef, watch} from 'vue'
+import {computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch} from 'vue'
 import {state, runs, post, can, revealed} from '../lib/store.js'
 import {confirm, fail} from '../lib/dialog.js'
 import {openItem} from '../lib/layout.js'
@@ -69,17 +69,21 @@ async function keep(change) {
   if (a?.isConnected) b.scrollTop += a.getBoundingClientRect().top - y
 }
 
-// New records at the end: loaded while the window reaches it, else only counted
+// New records at the end: loaded while the window reaches it, else only counted.
+// Reading higher up, only as many as the window has room for: trimming its
+// front would drop the records in view.  Held while the scrollbar is dragged
 async function pull() {
-  if (busy) return again = true
+  if (busy || drag) return again = true
   busy = true
   try {
     do {
       again = false
-      const log = L, start = log.total < 0, end = log.last === log.total
-      const j = await get(log, start ? -1 : end ? log.last : 0, start || end ? PAGE : 0)
+      const log = L, start = log.total < 0
+      const room = atEnd() ? PAGE : Math.min(PAGE, MAX - (log.last - log.first))
+      const end = log.last === log.total && room > 0, n = start ? PAGE : end ? room : 0
+      const j = await get(log, start ? -1 : end ? log.last : 0, n)
       if (!j || log !== L) break
-      log.total = j.total
+      if (!end) log.total = j.total  // at the end: once the page is in, or follow sees a spacer below
       if (start) {
         log.first = log.last = j.first
         addRecords(log, j.first, j.lines)
@@ -89,9 +93,9 @@ async function pull() {
         await nextTick()
         box.value.scrollTop = box.value.scrollHeight
       } else if (end) {
-        await follow(() => {addRecords(log, log.last, j.lines); log.last += j.lines.length})
+        await follow(() => {addRecords(log, log.last, j.lines); log.last += j.lines.length; log.total = j.total})
         measure()
-        again ||= j.lines.length === PAGE
+        again ||= j.lines.length === n
         if (log.last - log.first > MAX) await keep(() => keepRecords(log, log.last - MAX, log.last))
       } else measure()
     } while (again)
@@ -106,13 +110,16 @@ async function scrolled() {
   // Within M of the window's edge: the next page there; farther out: the thumb was dragged
   const v = b.getBoundingClientRect(), w = list.value.getBoundingClientRect(), M = 4 * b.clientHeight
   const before = log.first > 0 && v.top < w.top + M, after = log.last < log.total && w.bottom - M < v.bottom
-  const out = w.bottom + M < v.top || v.bottom + M < w.top
+  // Only into a spacer: below the window's end is the live part (a long reply streaming)
+  const out = log.last < log.total && w.bottom + M < v.top || log.first > 0 && v.bottom + M < w.top
   if (!out && !before && !after) return
   busy = true  // one load at a time, new records' too
   let ok = false
   try {
     if (out) {
       const at = Math.min(log.total - 1, Math.floor(b.scrollTop / avg)), first = Math.max(0, Math.min(log.total - PAGE, at - PAGE / 4))
+      console.warn('log jump', {at, scrollTop: b.scrollTop, scrollHeight: b.scrollHeight, client: b.clientHeight, avg,
+        window: [log.first, log.last], total: log.total, list: [w.top, w.bottom], view: [v.top, v.bottom]})  // TEMP: finding a jump to the start
       const j = await get(log, first)
       if (!j || log !== L) return
       log.entries.splice(0)
@@ -120,7 +127,7 @@ async function scrolled() {
       Object.assign(log, {first, last: first + j.lines.length, total: j.total})
       addRecords(log, first, j.lines)
       await nextTick()
-      measure(true)
+      measure(!drag)  // learning avg mid-drag would move the thumb under the pointer
       await nextTick()
       const e = [...list.value.querySelectorAll('[data-rec]')].find(e => +e.dataset.rec >= at)
       if (e) b.scrollTop += e.getBoundingClientRect().top - b.getBoundingClientRect().top
@@ -140,6 +147,17 @@ async function scrolled() {
   if (again) pull()  // new records came meanwhile
   else if (ok) scrolled()  // still near an edge, or the thumb moved on
 }
+
+// A drag of the scrollbar: a press beside the content, until released
+let drag = false
+const press = e => drag = e.target === box.value && e.offsetX > box.value.clientWidth
+const release = () => {
+  if (!drag) return
+  drag = false
+  if (again) pull()
+}
+onMounted(() => addEventListener('pointerup', release))
+onUnmounted(() => removeEventListener('pointerup', release))
 
 watch(() => props.x.path, p => {
   L = newLog(p)
@@ -175,7 +193,7 @@ async function branch(e, rewind) {
 </script>
 
 <template>
-  <div ref="box" v-code class="ag-tx" @scroll.passive="scrolled">
+  <div ref="box" v-code class="ag-tx" @scroll.passive="scrolled" @pointerdown="press">
     <div :style="{height: topH + 'px'}"></div>
     <div ref="list"><template v-for="e in entries" :key="keyOf(e)">
       <div v-if="e.html && e.k !== 'note'" class="ag-msg assistant md" :data-rec="e.rec" v-html="linkRefs(e.html)"></div>
