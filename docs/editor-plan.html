@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Editor: build plan</title>
+<link rel="stylesheet" href="/_/widgets.css">
+<script src="/_/widgets.js"></script>
+<style>
+:root { color-scheme: light dark; }
+body { max-width: 60rem; margin: 0 auto; padding: 1rem 2rem 4rem; font: 15px/1.5 system-ui, sans-serif;
+  color: var(--w-ink); background: var(--w-bg); }
+a { color: var(--w-saas); }
+code, pre { font: .88em ui-monospace, monospace; }
+pre { padding: .6rem .8rem; background: var(--w-sunk); overflow: auto; }
+.card { margin: 1rem 0; padding: .6rem 1rem; border-left: 3px solid var(--w-saas); background: var(--w-surface); }
+</style>
+<body>
+<nav data-toc></nav>
+<h1>Editor</h1>
+
+<h2>Status</h2>
+<div class="owner-summary">
+  <p>Files open read-only today. This adds a code editor and an edit mode for markdown and HTML docs.</p>
+  <p>Every file still opens in view mode; a pencil button switches to edit.</p>
+  <p>The server's write API and the app's editor are built and wait for review.</p>
+  <p>Next: restart the server and try editing a file. The README is drafted.</p>
+</div>
+
+<h2>Milestones</h2>
+<div data-progress-chart="editor"></div>
+
+<h2>Decisions</h2>
+<div data-decisions="/jmpdsk/docs/editor-plan.html"></div>
+
+<hr class="agent-divider">
+
+<h2>Design</h2>
+<h3>Overview</h3>
+<p>The server gains a write for repo files, guarded by the version the editor loaded, so an
+agent's edit on disk is never overwritten silently. The app gains <code>EditView.vue</code>, a
+CodeMirror 6 editor loaded only when used, and <code>FileView.vue</code> gains view and edit modes.</p>
+
+<h3>Contract (E1 ↔ E2)</h3>
+<pre>GET /&lt;repo&gt;/&lt;path&gt;      as today, plus header  X-File-Version: &lt;mtime_ns&gt;
+PUT /&lt;repo&gt;/&lt;path&gt;      body: the file's new bytes (UTF-8 text)
+    If-Match: &lt;version&gt;  optional; without it the write is unconditional (overwrite)
+  200 {"version": "&lt;mtime_ns&gt;"}
+  409 {"error": "Changed on disk", "version": "&lt;mtime_ns&gt;"}   If-Match is not the file's version
+  404  not an existing file in a repo (same rule as GET: files.resolve; no new files, not in .git)
+  403  a browser request not from a page of this server (handler.allowed)</pre>
+<ul>
+  <li>The write is atomic: a temp file in the same folder, the file's mode kept, then <code>os.replace</code>.</li>
+  <li>A symlinked file is written through to its target (resolve already resolves it).</li>
+  <li>Viewers of the file get the usual change event and reload.</li>
+</ul>
+
+<h3>App</h3>
+<ul>
+  <li><b>View first:</b> a file tab opens in view mode. Text files (not images or binary) show a
+    pencil icon button in the file bar. Markdown and HTML keep their rendered view; edit opens their source.</li>
+  <li><b>Edit mode:</b> CodeMirror 6 with line numbers, search, undo, the language by file
+    extension (JS/TS, Vue, Python, HTML, CSS, JSON, Markdown, YAML; plain text otherwise), and a theme
+    from the app's CSS variables. Save (button and Ctrl+S) and Done. Done with unsaved changes asks first.</li>
+  <li><b>Unsaved changes:</b> the tab shows a mark; closing the tab or the page asks first.</li>
+  <li><b>Changed on disk while editing:</b> no silent reload. A banner offers Reload (drop my
+    changes) or Keep mine. Saving after that answers 409; the editor then asks to overwrite and
+    sends the PUT without If-Match. A change event for the editor's own save (same version) is ignored.</li>
+  <li>Selected lines (<code>#L10-L20</code>) carry into the editor's cursor where easy; not required.</li>
+</ul>
+
+<h2>Milestone details</h2>
+<div class="card" data-item="E1"><h3>E1 Server: write repo files</h3>
+  <p><b>Done when:</b> the contract above works, with tests in <code>tests/</code> and the API in <code>API.md</code>.</p>
+  <p>Files: <code>jmpdsk/handler.py</code> (PUT routing, version header on GET), <code>jmpdsk/files.py</code>.</p></div>
+<div class="card" data-item="E2"><h3>E2 App: code editor and edit mode</h3>
+  <p><b>Done when:</b> any text file can be edited and saved from its tab, view mode is the default,
+  and the conflict cases behave as above. <code>npm run build</code> passes.</p>
+  <p>Files: new <code>app/src/components/EditView.vue</code>, <code>FileView.vue</code>, the tab's dirty mark,
+  <code>app/package.json</code>. <b>Depends on:</b> the E1 contract only; it can be built against it before E1 lands.</p></div>
+<div class="card" data-item="E3"><h3>E3 Docs and README</h3>
+  <p><b>Done when:</b> the README intro is short bullets (agents, artifacts, issues, map, editor) with
+  the two screenshots, and "Using the app" covers editing. <b>Depends on:</b> E1, E2.</p></div>
+
+<h2>Risks</h2>
+<ul>
+  <li>An agent and the owner editing one file: the version check catches it; the merge is manual.</li>
+  <li>Bundle size: CodeMirror loads in its own chunk, only when a file is edited.</li>
+  <li>Large files: the view shows only the first 2 MB. Edit is refused above that.</li>
+</ul>
+
+<h2>References</h2>
+<ul>
+  <li><a href="/jmpdsk/API.md">API.md</a>, "Files".</li>
+  <li><a href="https://codemirror.net/docs/">CodeMirror 6 docs</a>.</li>
+</ul>
+</body>

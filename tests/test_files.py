@@ -1,4 +1,4 @@
-'Repos: listings, files at /<repo>/<path>, refused paths, prefixes; the client finds the server; /_cert'
+'Repos: listings, files at /<repo>/<path>, saving them, refused paths, prefixes; the client finds the server; /_cert'
 import json, os, subprocess, sys, tempfile, threading, unittest, unittest.mock, urllib.error, urllib.request
 
 tmp = tempfile.TemporaryDirectory()
@@ -38,12 +38,16 @@ class Files(unittest.TestCase):
   @classmethod
   def tearDownClass(cls): cls.server.shutdown()
 
-  def get(self, path):
-    r = urllib.request.Request(f'http://127.0.0.1:{self.server.server_address[1]}{path}',
-      headers = {'Authorization': 'Bearer ' + auth.token()})
+  def get(self, path, data = None, method = None, **hs):
+    r = urllib.request.Request(f'http://127.0.0.1:{self.server.server_address[1]}{path}', data,
+      {'Authorization': 'Bearer ' + auth.token(), **hs}, method = method)
     try:
       with urllib.request.urlopen(r) as f: return f.status, f.headers, f.read()
-    except urllib.error.HTTPError as e: return e.code, e.headers, b''
+    except urllib.error.HTTPError as e: return e.code, e.headers, e.read()
+
+  def put(self, path, data, **hs):
+    code, _, body = self.get(path, data, 'PUT', **hs)
+    return code, json.loads(body) if code in (200, 409) else None
 
   def listing(self, q): return json.loads(self.get('/_files?' + q)[2])
 
@@ -90,6 +94,39 @@ class Files(unittest.TestCase):
     self.assertEqual(self.get('/repo/docs/x.html?head=100')[2], b'<p>x')
     # A folder: its plan.html, at the folder's URL (redirected to /repo/docs/)
     self.assertEqual(self.get('/repo/docs')[2], b'<p>plan' + workspace.INJECT)
+
+  def test_save(self):
+    # PUT replaces an existing file, its mode kept; If-Match must be its version
+    p = os.path.join(workspace.folder, 'repo/save.sh')
+    link = os.path.join(workspace.folder, 'repo/save-link.sh')
+    def clean():
+      for f in (p, link): os.remove(f)
+      files.changed()  # forget them
+    self.addCleanup(clean)
+    put(p, 'a')
+    os.chmod(p, 0o750)
+    v = self.get('/repo/save.sh')[1]['X-File-Version']
+    self.assertEqual(v, files.stamp(p))
+    self.assertTrue(self.get('/repo/docs/x.html')[1]['X-File-Version'])
+    code, body = self.put('/repo/save.sh', b'b', **{'If-Match': v})
+    self.assertEqual((code, body['version']), (200, files.stamp(p)))
+    self.assertEqual((open(p).read(), os.stat(p).st_mode & 0o777), ('b', 0o750))
+    self.assertEqual(self.put('/repo/save.sh', b'c', **{'If-Match': v}),
+      (409, dict(error = 'Changed on disk', version = body['version'])))
+    self.assertEqual(self.put('/repo/save.sh', b'c')[0], 200)  # no If-Match: overwrite
+    self.assertEqual(open(p).read(), 'c')
+    self.assertEqual(sorted(os.listdir(os.path.dirname(p))).count('save.sh'), 1)
+    self.assertFalse([n for n in os.listdir(os.path.dirname(p)) if n.startswith('.save.sh.')])  # no temp left
+    # A symlink inside the repo is written through to its target
+    os.symlink('save.sh', link)
+    self.assertEqual(self.put('/repo/save-link.sh', b'd')[0], 200)
+    self.assertEqual((open(p).read(), os.path.islink(link)), ('d', True))
+    # No new files, nothing outside the repo or in .git; a browser only from a page of this server
+    for path in ['/repo/nope.txt', '/repo/docs', '/repo/link.txt', '/repo/.git/HEAD', '/nope/a.py']:
+      self.assertEqual(self.put(path, b'x')[0], 404, path)
+    with open(os.path.join(workspace.folder, 'secret.txt')) as f: self.assertEqual(f.read(), 'x')
+    cookie = f'jmpdsk-{self.server.server_address[1]}={auth.session()}'
+    self.assertEqual(self.put('/repo/save.sh', b'e', Authorization = '', Cookie = cookie)[0], 403)
 
   def test_refused(self):
     for p in ['/repo/../secret.txt', '/repo/%2E%2E/secret.txt', '/repo/link.txt', '/repo/.git/HEAD',

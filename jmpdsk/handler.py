@@ -37,10 +37,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     self.send_header('Cache-Control', 'no-store')
     super().end_headers()
 
-  def send_body(self, body, kind, code = 200):
+  def send_body(self, body, kind, code = 200, headers = {}):
     body = body.encode() if isinstance(body, str) else body
     self.send_response(code)
     self.send_header('Content-Type', kind)
+    for k, v in headers.items(): self.send_header(k, v)
     self.send_header('Content-Length', str(len(body)))
     self.end_headers()
     self.wfile.write(body)
@@ -164,21 +165,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
       return self.send_body(body, mimetypes.guess_type(path)[0] or 'application/octet-stream')
     self.page(body, url)
 
-  def page(self, body, url):
+  def page(self, body, url, headers = {}):
     'An HTML page with the live-reload script, unless ?noreload.'
     if 'noreload' not in url.query:
       i = body.lower().rfind(b'</body>')
       body = body[:i] + workspace.INJECT + body[i:] if i != -1 else body + workspace.INJECT
-    self.send_body(body, 'text/html; charset=utf-8')
+    self.send_body(body, 'text/html; charset=utf-8', headers = headers)
 
   def do_DELETE(self):
-    '''DELETE /_artifacts/<id>, PUT and PATCH /_issues/...; other methods
-    reach only proxied artifacts.'''
+    '''DELETE /_artifacts/<id>, PUT and PATCH /_issues/..., PUT /<repo>/<path>;
+    other methods reach only proxied artifacts.'''
     if not self.allowed(): return
     url = urlparse(self.path)
     if url.path.startswith('/_a/'): return self.artifact(url)
     if url.path.startswith('/_issues'):
       return self.issue(url, self.rfile.read(int(self.headers.get('Content-Length', 0))))
+    repo, _, rel = unquote(url.path)[1:].partition('/')
+    if self.command == 'PUT' and repo in workspace.roots: return self.save(workspace.roots[repo], rel)
     if self.command != 'DELETE' or not url.path.startswith('/_artifacts/'): return self.send_error(404)
     code, body = artifacts.remove(unquote(url.path[12:]))
     self.send_json(body, code)
@@ -259,8 +262,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
       if p and not url.path.endswith('/'): return self.redirect(url.path + '/')
     if not p: return self.send_error(404)
     files.see(p, unquote(url.path))
+    v = files.stamp(p)  # before the read: a stale one fails a save, safely
     if p.endswith('.html') and 'head' not in q:
-      with open(p, 'rb') as f: return self.page(f.read(), url)
+      with open(p, 'rb') as f: return self.page(f.read(), url, {'X-File-Version': v})
     size = os.path.getsize(p)
     try: n = max(0, min(size, int(q.get('head', [size])[0])))
     except ValueError: return self.send_error(400)
@@ -268,11 +272,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
     self.send_header('Content-Type', files.kind(p))
     self.send_header('Content-Length', str(n))
     self.send_header('X-File-Size', str(size))
+    self.send_header('X-File-Version', v)
     self.end_headers()
     with open(p, 'rb') as f:
       while n > 0 and (b := f.read(min(n, 65536))):
         self.wfile.write(b)
         n -= len(b)
+
+  def save(self, root, rel):
+    '''PUT /<repo>/<path>: replace the existing file rel under repo folder
+    root, unless If-Match is given and not its version.'''
+    data = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+    p = files.resolve(root, rel)
+    if not p: return self.send_error(404)
+    code, body = files.write(p, data, self.headers.get('If-Match'))
+    self.send_json(body, code)
 
   def image(self, path):
     'An image named in a transcript: only images, only under the workspace folder, a repo or /tmp.'

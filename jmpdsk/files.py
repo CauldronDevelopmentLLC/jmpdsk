@@ -1,7 +1,7 @@
 '''Repo files: a repo's listing (/_files) in git's view, or every file, and
 any one file under it (/<repo>/<path>).  Files served lately are watched for
 changes.'''
-import mimetypes, os, subprocess, time
+import mimetypes, os, stat, subprocess, tempfile, time
 from itertools import islice
 from .core import cond
 
@@ -62,6 +62,28 @@ def kind(p):
   if t and t.startswith(RENDER): return t + '; charset=utf-8' * t.startswith('text/')
   with open(p, 'rb') as f: binary = b'\0' in f.read(8192)
   return t or 'application/octet-stream' if binary else 'text/plain; charset=utf-8'
+
+
+def stamp(p):
+  'File p\'s version: mtime, inode and size; mtime alone misses a change in the clock\'s tick.'
+  s = os.stat(p)
+  return f'{s.st_mtime_ns}-{s.st_ino}-{s.st_size}'
+
+
+def write(p, data, version = None):
+  '''Replace file p with bytes data, atomically, its mode kept: (200,
+  {version}), or (409, {error, version}) if version is given and not p's.'''
+  fd, tmp = tempfile.mkstemp(dir = os.path.dirname(p), prefix = '.' + os.path.basename(p) + '.')
+  try:
+    with os.fdopen(fd, 'wb') as f: f.write(data)
+    os.chmod(tmp, stat.S_IMODE(os.stat(p).st_mode))
+    with cond:
+      v = stamp(p)
+      if version is not None and version != v: return 409, dict(error = 'Changed on disk', version = v)
+      os.replace(tmp, p)
+      return 200, dict(version = stamp(p))
+  finally:
+    if os.path.exists(tmp): os.remove(tmp)
 
 
 def see(p, url):

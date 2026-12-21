@@ -4,6 +4,8 @@
 import {computed, ref} from 'vue'
 import {layout, closeTab, moveTab, popOut, sansLines, select} from '../lib/layout.js'
 import {ctxPct, itemInfo, nodes, waitsOf} from '../lib/store.js'
+import {parseItem, unsaved} from '../lib/files.js'
+import {confirm} from '../lib/dialog.js'
 import {heat} from '../lib/format.js'
 import Icon from './Icon.vue'
 import TermName from './TermName.vue'
@@ -17,7 +19,10 @@ const g = computed(() => layout.groups[props.gi])
 const info = t => t.item ? itemInfo(t.item) : {icon: 'add', title: 'New tab'}
 // A terminal's tab asks first while its shell runs
 const term = t => t.item?.startsWith('term:') && t.item.slice(5)
-const close = t => term(t) ? closeTerm(term(t)) : closeTab(props.gi, t)
+// A file's tab with unsaved edits: marked; closing, reloading or popping it out asks first
+const dirty = t => t.item?.startsWith('file:') && unsaved.has(parseItem(t.item).url)
+const sure = async (t, ok) => !dirty(t) || await confirm('Drop your unsaved changes?', ok)
+const close = async t => term(t) ? closeTerm(term(t)) : await sure(t, 'Close') && closeTab(props.gi, t)
 // An agent's or session's tab: waiting on the owner, or working
 const status = t => {
   const x = nodes.value.get(t.item)
@@ -33,8 +38,8 @@ const naming = ref(null)  // the tab whose terminal is being renamed
 const menu = ref(null)  // {x, y, t}
 const openMenu = (e, t) => menu.value = {x: e.clientX, y: e.clientY, t}
 const items = t => [
-  ...t.item ? [['reload', 'Reload', () => t.n = (t.n || 0) + 1],
-    ['popout', 'Open in its own browser tab', () => popOut(t.item)]] : [],
+  ...t.item ? [['reload', 'Reload', async () => await sure(t, 'Reload') && (t.n = (t.n || 0) + 1)],
+    ['popout', 'Open in its own browser tab', async () => await sure(t, 'Open') && popOut(t.item)]] : [],
   ...term(t) ? [['edit', 'Rename…', () => naming.value = t.id],
     ['settings', 'Configure…', () => configure(term(t))]] : [],
   ['zoomIn', 'Zoom in', () => zoomTab(t, 1), true], ['zoomOut', 'Zoom out', () => zoomTab(t, -1), true],
@@ -76,6 +81,7 @@ function drop(e, beforeId = null) {
           @click="select(gi, t)" @auxclick.middle="t.locked || close(t)" @contextmenu.prevent="openMenu($event, t)">
         <Icon :n="info(t).icon"/><TermName v-if="naming === t.id" :id="term(t)" @done="naming = null"/>
         <span v-else class="t" @dblclick="term(t) && (naming = t.id)">{{ info(t).title }}</span>
+        <span v-if="dirty(t)" class="dirty" title="Unsaved changes"></span>
         <span v-if="t.zoom" class="zoom">{{ pct(t.zoom) }}</span>
         <span v-if="t.locked" class="x" title="Locked: close it from its menu"><Icon n="lock"/></span>
         <button v-else class="ag-icon x" title="Close" @click.stop="close(t)"><Icon n="x"/></button>
@@ -103,6 +109,7 @@ function drop(e, beforeId = null) {
   border-right: 1px solid var(--w-rule); cursor: pointer; color: var(--w-muted); }
 .tab .ic { flex: none; }
 .tab .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .dirty { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .tab .zoom { flex: none; font-size: .7rem; opacity: .75; }
 .tab.sel { background: var(--w-surface); color: var(--w-ink); margin-bottom: -1px; }
 /* Agent status: working green, waiting on you amber */

@@ -2,7 +2,7 @@
 // file is at /<repo>/<path>.  File refs in text (repo/path:10-20) and tab
 // items: "file:<repo>/<path>" with #L10 or #L10-L20, or a page's #anchor;
 // folders "dir:<repo>/<path>".
-import {computed, shallowReactive} from 'vue'
+import {computed, reactive, shallowReactive} from 'vue'
 import {memo} from './format.js'
 import {workspace} from './store.js'
 import {layout} from './layout.js'
@@ -13,6 +13,10 @@ import RemoveRepoDialog from '../components/RemoveRepoDialog.vue'
 export const repoKeys = computed(() => (workspace.value.repos || []).map(r => r.key))
 export const lists = shallowReactive({})  // by repo: {files, all, truncated}
 const pending = {}  // by repo: its fetch
+
+// Urls of files with unsaved edits (EditView.vue): leaving the page asks first
+export const unsaved = reactive(new Set())
+addEventListener('beforeunload', e => unsaved.size && e.preventDefault())
 
 // Fetch repo's list: every file with the Files pane's "All files", else git's view
 export function load(repo, all = layout.allFiles) {

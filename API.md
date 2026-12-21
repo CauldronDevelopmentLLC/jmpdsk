@@ -143,6 +143,15 @@ Any file in a repo, for viewing. Docs are just files.
   it); else `text/plain; charset=utf-8`, or for a binary file (a NUL in its
   first 8 KiB) its type, else `application/octet-stream`. 404 for a path
   outside the repo (after `..` and symlinks), in `.git`, or not a file.
+  `X-File-Version`: its version, an opaque string (from its mtime, inode
+  and size), as of before the read.
+- `PUT /<repo>/<path>`, the body the file's new bytes: replaces the file
+  atomically (a temp file beside it, its mode kept, then a rename); a
+  symlink is written through to its target. With `If-Match: <version>`
+  other than the file's `X-File-Version`, 409 `{"error": "Changed on disk",
+  "version": "<current>"}`; without it, the write is unconditional. 200
+  `{"version": "<new>"}`. 404 as for GET: no new files. A browser must send
+  it from a page of this server (403).
 
 The last 100 files served are watched: a change sends `/<repo>/<path>`
 (as requested, unquoted) on `/_events`.

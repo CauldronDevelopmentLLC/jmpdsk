@@ -1,18 +1,21 @@
 # jmpdsk
 
-jmpdsk is one local web app for a workspace of repos, their plan docs and
-issues, and the Claude Code agents that work on them.
+A local web app for working with coding agents across a workspace of repos.
 
-- Serves the files of several repos; docs are just files. Pages reload by
-  themselves when a file changes and keep their scroll position.
-- Draws progress charts and decision lists in every doc from one
-  `progress.json`, built from the issues, with shared widgets.
-- Shows every Claude Code session, its agents, timers, status lines and
-  transcript live, plus plan usage and context size.
-- Drives sessions: send, queue, stop, answer questions,
-  start new ones, archive.
+- **Claude Code and OpenRouter agents**: start, drive and watch sessions on a
+  Claude subscription, an API key or OpenRouter, side by side.
+- **See what agents do**: every session and subagent live, and on the code
+  map, which files they are changing.
+- **Local issue tracker**: a fast, private to-do list shared by you and your
+  agents (see Issues).
+- **Local agent artifacts**: agents publish reports, built sites and dev
+  servers; each opens in a tab.
+- **Files, docs and terminals**: view and edit repo files, live plan docs
+  with progress charts, shells that survive restarts.
 
 ![jmpdsk: a session asking a question, beside the issue list](docs/screenshot.png)
+
+![The code map beside a terminal](docs/screenshot-map.png)
 
 The HTTP API is in [API.md](API.md).
 
@@ -207,6 +210,10 @@ with a key, token totals too.
   or group them, and right-click a group's member to hide, rename or ungroup
   it. The Hidden menu shows them again. Saved in the workspace
   (`.jmpdsk/map.json`).
+- **Files**: a file opens in view mode, rendered for markdown and HTML. The
+  pencil button edits it (Ctrl+S saves). If the file changes on disk while
+  you edit, a banner offers to reload it or keep your changes; saving over a
+  newer file asks first.
 - **Driving a session**, in its tab:
   - **Send**: Enter sends, Shift+Enter is a new line. Up and Down walk past
     prompts. `/` lists the slash commands. Pick model, effort and
@@ -231,6 +238,16 @@ with a key, token totals too.
     `jmpdsk session import s.tar.gz [--cwd NEW]` on the other machine.
   - A session active elsewhere in the last 3 minutes (e.g. in VS Code) asks
     before you send.
+
+## Issues
+
+Why not GitHub or Jira? Those track a team's work in public. jmpdsk's
+issues are your own list, shared only with the agents you work with: no
+account, no round trip, nothing published. Filing one takes a second, so
+nothing you or an agent notices gets dropped, and an issue ref in a message
+saves explaining it again. Agents use them from the CLI (`jmpdsk issue`, see
+AGENTS.md). They live beside the workspace file (see Workspace file); a
+repo's issues can be exported.
 
 ## Artifacts
 

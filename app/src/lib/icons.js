@@ -16,5 +16,5 @@ export default {
   hide: L('eye-off'), show: L('eye'),
   link: L('link'), code: L('code'), login: L('log-in'), logout: L('log-out'), send: L('send'), stop: L('square'), next: L('arrow-right'),
   terminal: L('square-terminal'), zoomIn: L('zoom-in'), zoomOut: L('zoom-out'),
-  map: L('map'), download: L('download'), upload: L('upload'),
+  map: L('map'), download: L('download'), upload: L('upload'), save: L('save'),
 }
