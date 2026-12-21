@@ -1,5 +1,6 @@
 <!-- An open question or tool approval of a session or agent, inline in its log;
-     a prompt only its terminal can answer (no tool) just shows -->
+     a prompt only its terminal can answer (no tool) just shows.  Only the
+     chevron folds it; folded, it keeps the answers given so far -->
 <script setup>
 import {computed, ref} from 'vue'
 import {answer} from '../lib/store.js'
@@ -27,13 +28,13 @@ async function reply(body) {
 
 <template>
   <div class="askp" :class="{fold}">
-    <div class="head" @click="fold = !fold">
-      <span class="chev"><Icon n="chev"/></span><b>{{ qs ? 'Question' : a.tool ? a.tool + '?' : 'Waiting' }}</b>
+    <div class="head">
+      <button class="ag-icon chev" :title="fold ? 'Expand' : 'Collapse'" @click="fold = !fold"><Icon n="chev"/></button><b>{{ qs ? 'Question' : a.tool ? a.tool + '?' : 'Waiting' }}</b>
       <span class="ag-mut">{{ title }}</span>
       <button v-if="a.tool" class="ag-icon" :title="qs ? 'Decline' : 'Deny'" :disabled="busy"
         @click.stop="reply({deny: true})"><Icon n="x"/></button>
     </div>
-    <div v-if="!fold" class="body">
+    <div v-show="!fold" class="body">
       <Questions v-if="qs" ref="form" :input="a.input" :busy="busy" @submit="reply"/>
       <p v-else-if="!a.tool" class="ag-mut">Only its terminal can answer this.</p>
       <template v-else>
@@ -52,9 +53,9 @@ async function reply(body) {
 <style scoped>
 .askp { margin: 10px 0; border: 1px solid var(--w-saas); border-radius: 6px; background: var(--w-surface);
   font-size: .9rem; }
-.head { display: flex; gap: 8px; align-items: center; padding: 6px 8px 6px 10px; cursor: pointer; }
+.head { display: flex; gap: 8px; align-items: center; padding: 6px 8px 6px 6px; }
 .head .ag-mut { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chev { display: inline-grid; color: var(--w-muted); }
+.chev { color: var(--w-muted); }
 .fold .chev :deep(svg) { transform: rotate(-90deg); }
 .body { padding: 2px 14px 12px; }
 .reason { flex: 0 1 16rem; }
