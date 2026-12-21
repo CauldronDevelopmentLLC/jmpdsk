@@ -234,12 +234,12 @@ async function act(field, e) {
 <style scoped>
 .list { flex: 1; min-height: 0; overflow: auto; padding: 1rem 1.5rem 2rem; font-size: .9rem; outline: 0; }
 .list > * { max-width: 72rem; }
-.bar { display: flex; gap: 8px; margin-bottom: 12px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .bar > .ag-btn { flex: none; }
-.search { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--w-rule);
+.search { flex: 1 1 12rem; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--w-rule);
   border-radius: 6px; color: var(--w-muted); background: var(--w-surface); }
 .search:focus-within { border-color: var(--w-saas); }
-.search input { flex: 1; padding: 5px 0; border: 0; outline: 0; font-size: .88rem; background: none; }
+.search input { flex: 1; min-width: 0; padding: 5px 0; border: 0; outline: 0; font-size: .88rem; background: none; }
 .proj { margin-bottom: 12px; padding: 6px 12px; border-left: 3px solid var(--w-saas); }
 .proj > div:first-child { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .proj a { color: var(--w-saas); }
