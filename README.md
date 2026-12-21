@@ -1,42 +1,41 @@
 # jmpdsk
 
 A local web app for working with coding agents across a workspace of repos.
+The features of Claude Code, Claude Desktop, VS Code and Zed that matter
+for agentic coding, in one place, without the editor-centric baggage. Built
+for running many agents at once, seeing what they do and understanding the
+code they write.
 
-- **Claude Code and OpenRouter agents**: start, drive and watch sessions on a
-  Claude subscription, an API key or OpenRouter, side by side.
-- **See what agents do**: every session and subagent live, and on the code
-  map, which files they are changing.
-- **Local issue tracker**: a fast, private to-do list shared by you and your
-  agents (see Issues).
-- **Local agent artifacts**: agents publish reports, built sites and dev
-  servers; each opens in a tab.
-- **Files, docs and terminals**: view and edit repo files, live plan docs
-  with progress charts, shells that survive restarts.
+- **[Use Claude Code and OpenRouter agents](#agents)**
+- **[Easily monitor your agents and subagents](#monitoring-agents)**
+- **[Map the source code](#code-map)**
+- **[Local issue tracker](#issues)**
+- **[Local agent artifacts](#artifacts)**
+- **[Files, docs and terminals](#files-docs-and-terminals)**
+- **[Reduce your typing load](#less-typing)**
 
 ![jmpdsk: a session asking a question, beside the issue list](docs/screenshot.png)
+*A session asks a question (left); the issue tracker (right).*
 
 ![The code map beside a terminal](docs/screenshot-map.png)
+*The code map, showing which files agents are changing, beside a terminal.*
 
 The HTTP API is in [API.md](API.md).
-
-# For people
 
 ## Install
 
 ```sh
-pip install "jmpdsk @ git+https://github.com/CauldronDevelopmentLLC/jmpdsk"
+pipx install "jmpdsk @ git+https://github.com/CauldronDevelopmentLLC/jmpdsk"
 ```
 
 Needs Python 3.11 or later, and Node.js with npm to build the web app.
-Install where Claude Code finds `jmpdsk` on its `PATH` (e.g.
-`pipx install` instead of `pip install`): its hooks run `jmpdsk hook`.
+Claude Code's hooks run `jmpdsk hook`, so `jmpdsk` must be on its `PATH`;
+pipx sees to that.
 
-`bin/build-wheel` builds `dist/jmpdsk-<version>-py3-none-any.whl` with the
-app inside, to install elsewhere without Node.js:
-`pipx install --force "$(realpath dist/jmpdsk-latest.whl)"`.
-
-From a clone, `bin/jmpdsk` runs the tree; build the app first with
-`cd app && npm install && npm run build`.
+Without Node.js, `bin/build-wheel` builds a wheel with the app inside:
+`pipx install --force "$(realpath dist/jmpdsk-latest.whl)"`. From a clone,
+build the app (`cd app && npm install && npm run build`), then run
+`bin/jmpdsk`.
 
 ## Run
 
@@ -45,12 +44,167 @@ jmpdsk serve [<name>.jmpdsk] [--port N]
 ```
 
 It prints the URL to open, with the access token, and the certificate's
-fingerprint (see Security). The default workspace file is the one
-`*.jmpdsk` in the current folder. The port is `--port`, else the workspace's `port`, else
-8253. `jmpdsk --help` lists all options.
+fingerprint (see [Security](#security)). The workspace file defaults to the
+one `*.jmpdsk` in the current folder (see [Workspace file](#workspace-file)).
+The port is `--port`, else the workspace's `port`, else 8253. `jmpdsk --help`
+lists all options.
 
-`jmpdsk restart` (or Restart server in the app) restarts it under a supervisor
-like the sbx template's `serve`; without one it just exits (see API.md).
+`jmpdsk restart` (or Restart server in the app) restarts it under a
+supervisor such as the sbx template's `serve`. Without one it just exits
+(see API.md).
+
+## Agents
+
+Claude Code (`claude`) is the one kind of agent today, on by default. With
+more than one, the tree groups sessions by agent.
+
+### Accounts
+
+Each session runs on an account of its own, so sessions on different
+accounts run side by side:
+
+- `subscription`: your Claude login (the CLI's, in `~/.claude`).
+- `api`: a Claude API key, billed per token.
+- `openrouter`: an OpenRouter key, billed per token.
+
+Pick account, model, effort and permissions in the New session dialog, or
+later in the session's settings (the model · effort · account button). The
+default account is the subscription when logged in, else the first key.
+Switching account restarts the session's Claude process, which ends its
+background agents and timers. Sessions started elsewhere (VS Code, a
+terminal) keep their own login.
+
+Agents can start sessions on any account when you ask them to (`jmpdsk
+session new`, see AGENTS.md). One on another account than its parent's
+waits for your approval.
+
+Name the keys in the workspace file, one way each:
+
+```json
+"agents": {"claude": {"api_key_env": "ANTHROPIC_API_KEY",
+                       "openrouter_key_file": "~/.config/jmpdsk/openrouter-key"}}
+```
+
+Use `*_key_env` for a variable in jmpdsk's environment, or `*_key_file`
+for a file holding only the key (`chmod 600`). `api_key` and
+`openrouter_key` take the key itself, but then the workspace file holds a
+secret: make it `chmod 600` and keep it out of git.
+
+OpenRouter sessions follow OpenRouter's Claude Code setup. The model
+aliases (opus, sonnet, haiku) map to its `~anthropic/claude-*-latest`
+models. "Other…" takes any OpenRouter id, e.g.
+`anthropic/claude-opus-5.5[1m]`.
+
+### Login
+
+The header shows the Claude login (`Claude Code: you@… · subscription` or
+`Not logged in`) and the plan limit bars; with a key, token totals too.
+**Log in** runs `claude auth login` on the server: open the sign-in page it
+gives, sign in, and paste the code the page shows. An unfinished login ends
+after 10 minutes. **Login expired** means a session failed to authenticate:
+log in again. **Log out** runs `claude auth logout`.
+
+## Using the app
+
+The header shows the login, plan usage, Waiting on you, notifications,
+timers and the tab group switch. The side panel on the left has Agents,
+Files, Issues and Terminals; click an entry to open it in a tab, or focus
+its tab if already open. Right-click a tab to lock it. Up to three tab
+groups sit side by side; drag the dividers to resize.
+
+### Driving a session
+
+Enter sends, Shift+Enter is a new line, Up and Down walk past prompts, and
+`/` lists the slash commands. Model, effort and permission mode can change
+per message. A message sent while a reply runs is queued. **Stop**
+interrupts the turn; background agents and timers keep going. Questions and
+tool approvals open as a panel to answer.
+
+**New** starts a session in a project directory; your first message starts
+it. **Fork** and **Rewind**, on your messages in the log, start a new
+session from just before that message, with its text ready to edit.
+Rewind also archives the original. Files stay as they are. **Archive**
+moves a session to `~/.claude/archive`. A session used elsewhere (e.g. in
+VS Code) in the last 3 minutes asks before you send.
+
+**Export** (right-click a session) downloads it with its subagents and
+artifacts; **Import sessions** (Agents pane) adds them, optionally in
+another folder. Paths follow, so `claude --resume` works. From a shell:
+
+```sh
+jmpdsk session export [--cwd DIR] [ID...] > s.tar.gz
+jmpdsk session import s.tar.gz [--cwd NEW]  # on the other machine
+```
+
+## Monitoring agents
+
+The Agents tree shows every session with its subagents and timers, live:
+working, waiting on you, finished or stopped. Logs stream as sessions run,
+and the map's agents view shows which files each agent is changing.
+
+**Waiting on you (N)**, in the header, lists every tool approval and
+question of every session and agent. Allow or Deny (with a reason)
+approvals right there; questions open their log. An alert icon marks the
+agent and its session in the tree, and the page title counts them. The bell
+turns on browser notifications while the page is hidden.
+
+## Code map
+
+The Map button in Files shows every repo's files as a zoomable map. It
+updates as files, commits, issues and agents change.
+
+Seven views: size, churn, dependencies, coupling, shared (imported by
+many), issues and agents. Live agents show as a dot in each.
+
+Click a file for its card (Ctrl+click: a browser tab), double-click to open
+it, click a folder to zoom in. Right-click a file or folder to hide it, or
+Shift+drag over siblings to hide or group them; the Hidden menu brings them
+back. The layout is saved in `.jmpdsk/map.json`.
+
+## Files, docs and terminals
+
+**Files** open in view mode, rendered for markdown and HTML. The pencil
+edits, Ctrl+S saves, and View goes back, asking first if there are unsaved
+changes. If the file changes on disk while you edit, a banner offers to
+reload it or keep yours.
+
+**Docs** are the HTML and markdown files in a repo. Plan docs show live
+progress charts and open decisions, built from the issues (see AGENTS.md).
+
+**Terminals**: the Terminals pane's + opens a shell in a tab. Every
+terminal is saved and starts again with jmpdsk. Configure one (right-click
+its tab) with a name, folder and startup command.
+
+## Issues
+
+Why not GitHub or Jira? Those track a team's work in public. jmpdsk's
+issues are your own list, shared only with the agents you work with.
+
+No account, no round trip, nothing published. Filing one takes a second,
+so nothing you or an agent notices gets dropped, and an issue ref saves
+explaining it again (see [Less typing](#less-typing)). Agents use them from
+the CLI (`jmpdsk issue`, see AGENTS.md).
+
+## Artifacts
+
+Agents publish files, folders and local web servers with `jmpdsk artifact`
+(see AGENTS.md). Each shows under its session in the Agents tree and opens
+in a tab. The x on its row removes it; the files stay. Like docs,
+artifacts run in your browser with jmpdsk's rights.
+
+## Less typing
+
+Much of what you type to an agent is context: which issue, which file and
+lines, what the page looked like, what the agent was doing. jmpdsk lets you
+point instead.
+
+An issue ref like `JD-12` stands for the issue's whole thread, refs and
+screenshots. A file's copy button gives `repo/path:10-20`, and both open
+with a click in a session's log. The browser extension files an issue from
+any page of your site, with a screenshot and the element it points at (see
+`extension/README.md`). The map and the board (in the Issues pane) show
+which files and issues each agent is working on, so you can answer it
+without asking first.
 
 ## Workspace file
 
@@ -63,44 +217,35 @@ holds its repos:
            "otherproject": {}}}
 ```
 
-- `title`: shown in the app.
-- `repos`: the repos, each a subfolder beside the workspace file, served at
-  `/<repo>/<path>` (e.g. `/myproject/docs/plan.html`) and each with its
-  issues. `prefix`: of its issue refs (MP-12); default the initials of its
-  name in capitals (`other-project` is OP); two repos with one prefix is an
-  error. `sites`: the hosts the notes extension files issues from. The
-  workspace's folder's subfolders are the directories offered for new
-  sessions.
-  The Files pane's + adds a folder beside the workspace file as a repo;
-  right-click a repo for its settings or to remove it: its folder stays;
-  its issues stay, hidden until it's added again, or are deleted for good.
-  Right-click a repo in the Issues pane to export or import its issues.
-- `agents`: the agents to use and their settings (see Agents). Adding or
-  removing one needs a restart; settings apply at once.
-- `port`: needs a restart. All other edits apply at once.
+Each repo is a subfolder beside the workspace file, served at
+`/<repo>/<path>`, with its own issues. `prefix` starts its issue refs
+(MP-12); it defaults to the initials of the repo's name (`other-project` is
+OP). `sites` are the hosts the browser extension files issues from.
+`agents` holds the agents' settings (see [Agents](#agents)). Changing
+`port` or the set of agents needs a restart; all other edits apply at once.
+The workspace folder's subfolders are offered for new sessions.
 
-The issues live beside the workspace file, in `.jmpdsk/` (`issues.db` and
-`shots/`), whatever the file's name: one store per folder, used by one server
-at a time. A store from before, in `<name>.issues/`, moves there on start.
-To move a repo's issues to another workspace: `jmpdsk issue export <repo> >
-file.json`, add the repo there with the same prefix, `jmpdsk issue import
-file.json` against that server (or the repo's right-click menu in the app).
-Terminals are saved there too, in `terminals.json`; each jmpdsk start
-starts them again, in the workspace's folder. A configured one
-(right-click its tab, Configure…: name, folder, startup command) starts in
-its folder with the command typed in, if the folder is still there.
+**Repos in the app**: the Files pane's + adds a folder beside the workspace
+file as a repo. Right-click a repo for its settings or to remove it. Its
+folder stays. Its issues stay, hidden until it is added again, or are
+deleted for good: you choose.
+
+**The store**: issues (`issues.db`, `shots/`), terminals and the map live in
+`.jmpdsk/` beside the workspace file, whatever its name. One store per
+folder, used by one server at a time. A store from before, in
+`<name>.issues/`, moves there on start.
+
+To move a repo's issues to another workspace, export them (`jmpdsk issue
+export <repo> > file.json`, or right-click the repo in the Issues pane),
+add the repo there with the same prefix, and import them there (`jmpdsk
+issue import file.json`).
 
 ## Claude Code settings
 
-`jmpdsk serve` adds these to `~/.claude/settings.json` when they are missing.
-It keeps your other hooks and an existing `statusLine`.
+`jmpdsk serve` adds these to `~/.claude/settings.json` when they are
+missing. It keeps your other hooks and an existing `statusLine`.
 
-`jmpdsk hook`, `jmpdsk status`, `jmpdsk statusline` and the other client
-commands find the server at `$JMPDSK_URL`, which the server sets in every
-session and terminal it starts, else at the URL in `~/.config/jmpdsk/url`,
-which the server writes when it starts, else at `https://localhost:8253`.
-With two servers running, terminals and sessions started outside jmpdsk
-talk to the one started last.
+<details><summary>The settings</summary>
 
 ```json
 {
@@ -120,197 +265,79 @@ talk to the one started last.
 }
 ```
 
-The hooks report sessions, agents and tool calls. The status line command
-reports the context size and plan usage and prints a short line in the CLI.
-All send the token from `~/.config/jmpdsk/token` and fail silently when
-jmpdsk is not running. A hook gives up after 1 second and never blocks a
-tool call, except PermissionRequest: a tool approval or question waits in
-the app until you answer it there, for up to an hour (its `timeout`). When
-jmpdsk is not running, or the hour passes, Claude Code asks its own way.
-The Notification hook shows a prompt jmpdsk cannot answer (e.g. a sandbox
-network request) as waiting in its terminal.
+</details>
 
-## Agents
+The hooks report sessions, agents and tool calls; the status line reports
+context size and plan usage. All send the token from
+`~/.config/jmpdsk/token` and fail silently when jmpdsk is not running.
 
-Today there is one kind of agent: Claude Code (`claude`), on by default.
-With more than one, the tree groups sessions by agent.
+A hook gives up after 1 second and never blocks a tool call, except
+PermissionRequest: an approval or question waits in the app until you
+answer it, for up to an hour. Without jmpdsk, or after the hour, Claude
+Code asks its own way.
 
-### Accounts and login
-
-Each session jmpdsk starts runs on an account of its own;
-sessions on different accounts run side by side:
-
-- `subscription`: your Claude login (the CLI's, in `~/.claude`).
-- `api`: a Claude API key, billed per token.
-- `openrouter`: an OpenRouter key, billed per token.
-
-Pick it in the New session dialog and, per session, in its settings (the
-model · effort · account button). The default is the subscription when
-logged in, else the first key. Switching restarts the session's Claude
-process, which ends its background agents and timers. Sessions started
-elsewhere (VS Code, a terminal) keep their own login.
-
-Model, effort and permissions are per session too, set the same way. The
-New session dialog's choices are the defaults for the next new session.
-
-Agents can start sessions too, on any account, when you ask them to:
-`jmpdsk session new` (see AGENTS.md). One on another account than its
-parent's waits for your approval.
-
-Name the keys in the workspace file, one way each:
-
-```json
-"agents": {"claude": {"api_key_env": "ANTHROPIC_API_KEY",
-                       "openrouter_key_file": "~/.config/jmpdsk/openrouter-key"}}
-```
-
-- `api_key_env`, `openrouter_key_env`: a variable in jmpdsk's environment.
-- `api_key_file`, `openrouter_key_file`: a file holding only the key. Make
-  it `chmod 600`.
-- `api_key`, `openrouter_key`: the key itself. Then the workspace file holds
-  a secret: make it `chmod 600` and keep it out of git. Prefer the others.
-
-OpenRouter sessions follow OpenRouter's Claude Code setup: the model
-aliases (opus, sonnet, haiku) map to its `~anthropic/claude-*-latest`
-models; "Other…" takes any OpenRouter id, e.g.
-`anthropic/claude-opus-5.5[1m]`.
-
-**Login**: the header shows the Claude login (`Claude Code: you@… ·
-subscription` or `Not logged in`). **Log in** runs `claude auth login` on
-the server: open the sign-in page it gives, sign in, and paste the code the
-page shows. An unfinished login ends after 10 minutes. When a session
-fails to authenticate (e.g. the login ran out), the header shows `Login
-expired`: log in again. **Log out** runs
-`claude auth logout`. With a login the header shows the plan limit bars;
-with a key, token totals too.
-
-## Using the app
-
-- **Header**: the Claude login, plan usage (5 hour and 7 day limits, token
-  totals), Waiting on you, the notifications bell, timers, and the tab group
-  switch.
-- **Waiting on you (N)**: every tool approval and question of every session
-  and agent. Allow or Deny (with a reason) approvals in the list; questions
-  open their log. An alert icon marks the agent and its session in the
-  tree, its log shows the request inline, and the page title counts them.
-  The bell turns on browser notifications while the page is hidden.
-- **Tree** (left): Agents (sessions with their agents and timers, then
-  archived sessions) and Docs (by folder). Click an entry to open it.
-- **Tabs**: an entry opens in a new tab of the active group, or focuses its
-  tab when already open. Lock a tab (right-click) to keep it: it then closes
-  only from its menu.
-- **Groups**: 1, 2 or 3 tab groups side by side. Drag the dividers to resize.
-- **Map**: the Map button in Files shows every repo's files as a zoomable
-  map. Seven views: size, churn, dependencies, coupling, shared (imported
-  by many), issues and agents; live agents show as a dot in each. It updates
-  as files, commits, issues and agents change. Click a file for its card
-  (file, issues, docs, agents; Ctrl+click: a browser tab), double-click to
-  open it, click a folder to zoom in; Esc or empty map closes the card.
-  Right-click a file or folder to hide it; Shift+drag over siblings to hide
-  or group them, and right-click a group's member to hide, rename or ungroup
-  it. The Hidden menu shows them again. Saved in the workspace
-  (`.jmpdsk/map.json`).
-- **Files**: a file opens in view mode, rendered for markdown and HTML. The
-  pencil button edits it (Ctrl+S saves). If the file changes on disk while
-  you edit, a banner offers to reload it or keep your changes; saving over a
-  newer file asks first.
-- **Driving a session**, in its tab:
-  - **Send**: Enter sends, Shift+Enter is a new line. Up and Down walk past
-    prompts. `/` lists the slash commands. Pick model, effort and
-    permission mode per message.
-  - **Queue**: a message sent while a reply runs goes out when it ends.
-  - **Stop**: interrupts the turn. Background agents and timers stay.
-  - **Questions**: questions and tool approvals open as a panel to answer or
-    decline.
-  - **New**: start a session in a project directory; it opens empty, and
-    your first message starts it.
-  - **Fork** and **Rewind**, on your messages in a session's log: a new
-    session from just before that message, with its text in the message
-    box to edit and send. Rewind also archives the original. Files stay as
-    they are.
-  - **Archive / Restore**: moves a session to `~/.claude/archive` and back.
-  - **Export / Import**: right-click a session, Export, to download it with
-    its subagents and artifacts. Import sessions (Agents pane) adds them
-    here, optionally in another folder: paths in them follow, so
-    `claude --resume` works.
-    From a shell: `jmpdsk session export [--cwd DIR] [ID...] > s.tar.gz`
-    (`--cwd`: every session in DIR or below, archived too), then
-    `jmpdsk session import s.tar.gz [--cwd NEW]` on the other machine.
-  - A session active elsewhere in the last 3 minutes (e.g. in VS Code) asks
-    before you send.
-
-## Issues
-
-Why not GitHub or Jira? Those track a team's work in public. jmpdsk's
-issues are your own list, shared only with the agents you work with: no
-account, no round trip, nothing published. Filing one takes a second, so
-nothing you or an agent notices gets dropped, and an issue ref in a message
-saves explaining it again. Agents use them from the CLI (`jmpdsk issue`, see
-AGENTS.md). They live beside the workspace file (see Workspace file); a
-repo's issues can be exported.
-
-## Artifacts
-
-Agents publish files, folders and local web servers with `jmpdsk artifact`
-(see AGENTS.md). Each one shows under its session in the Agents tree, or
-under Artifacts when its session is not listed, and opens in a tab. The x
-on its row removes it; the files stay. The list is kept in
-`~/.config/jmpdsk/artifacts.json`. Like docs, artifacts run in your browser
-with jmpdsk's rights.
+**Finding the server**: client commands use `$JMPDSK_URL` (set in every
+session and terminal jmpdsk starts), else the URL in
+`~/.config/jmpdsk/url` (written by the server started last), else
+`https://localhost:8253`.
 
 ## Security
 
-jmpdsk shows your transcripts and runs Claude with full tool access. Only holders of its token get in.
+jmpdsk shows your transcripts and runs Claude with full tool access. Only
+holders of its token get in.
 
-- **The URL**: `jmpdsk serve` prints
-  `jmpdsk at https://<host>:<port>/?token=<token> certificate SHA-256 <fp>`.
-  Open it once per browser; it signs the browser in with a cookie and drops
-  the token from the address bar. `jmpdsk url` prints it again. Keep it
-  secret.
-- **The fingerprint**: the default certificate is self-signed, so the
-  browser warns. Before you accept it, compare its SHA-256 fingerprint (the
-  lock icon, certificate details) with the printed one. Equal: it is your
-  server.
-- **Trusting the certificate**: some browsers (Brave) show the page after
-  the warning but fail the app's requests. The app then shows a banner:
-  download the certificate (`/_cert`), import it in
-  `brave://certificate-manager/localcerts/usercerts` (Chrome:
-  `chrome://`) under Trusted Certificates, reload. Each server has its own
-  certificate.
-- **New token**: `jmpdsk token --new` replaces it and signs out every
-  browser and script at once. Then open the new `jmpdsk url`. Hooks and
-  scripts read the token file each time.
-- **Your own certificate**: `--cert cert.pem --key key.pem`, e.g. from
-  `mkcert <host>` (trusted on machines with the mkcert CA) or
-  `tailscale cert <machine>.<tailnet>.ts.net` with
-  `--public-name <machine>.<tailnet>.ts.net`. Then delete the self-signed
-  `~/.config/jmpdsk/cert.pem` and `key.pem`, so the scripts trust the
-  system CAs.
-- **Container**: `jmpdsk serve --host 0.0.0.0 --public-name <name>` listens
-  on all addresses for the exposed port. The public name goes into the URL
-  and, when it is first made, the self-signed certificate. To remake it for a
-  new name, delete `cert.pem` and `key.pem`.
-- **Plain HTTP**: `--http` only on a loopback `--host` (`--insecure` allows
-  it anywhere; the token then crosses the network in the clear).
-  `--http-port N` adds plain HTTP on `127.0.0.1:N` beside HTTPS.
-- Browsers can only POST from jmpdsk's own pages (the `Origin` check).
-- The files live in `~/.config/jmpdsk/` (`$JMPDSK_CONFIG`), readable by
-  you only.
-- jmpdsk runs Claude with the permission mode you pick. The default is
-  `bypassPermissions`: Claude runs tools without asking.
-- Usage polling reads the Claude login token from
-  `~/.claude/.credentials.json` and sends it only to `api.anthropic.com`.
-- API and OpenRouter keys (see Agents) are read fresh for each session and
-  passed only to the `claude` processes of sessions on that account. They
-  are never logged or shown. No session gets the server's own
-  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL`.
+### Signing in
+
+`jmpdsk serve` prints
+`jmpdsk at https://<host>:<port>/?token=<token> certificate SHA-256 <fp>`.
+Open it once per browser: it signs the browser in with a cookie and drops
+the token from the address bar. `jmpdsk url` prints it again. Keep it
+secret. `jmpdsk token --new` replaces the token and signs out every browser
+and script at once.
+
+The default certificate is self-signed, so the browser warns. Before you
+accept it, compare its SHA-256 fingerprint (lock icon, certificate details)
+with the printed one. Some browsers (Brave) then still fail the app's
+requests; the app shows a banner. Download the certificate (`/_cert`),
+import it under Trusted Certificates in
+`brave://certificate-manager/localcerts/usercerts` (Chrome: `chrome://`)
+and reload.
+
+### Certificates and network
+
+Use your own certificate with `--cert cert.pem --key key.pem`, e.g. from
+`mkcert <host>` or `tailscale cert <machine>.<tailnet>.ts.net` (with
+`--public-name <machine>.<tailnet>.ts.net`). Then delete the self-signed
+`~/.config/jmpdsk/cert.pem` and `key.pem`, so the scripts trust the system
+CAs.
+
+In a container, `jmpdsk serve --host 0.0.0.0 --public-name <name>` listens
+on all addresses. The public name goes into the URL and into the
+self-signed certificate when it is first made; delete `cert.pem` and
+`key.pem` to remake it.
+
+`--http` serves plain HTTP, only on a loopback `--host` unless you add
+`--insecure` (the token then crosses the network in the clear).
+`--http-port N` adds plain HTTP on `127.0.0.1:N` beside HTTPS. Browsers can
+only POST from jmpdsk's own pages (the `Origin` check).
+
+### What jmpdsk holds
+
+Its files live in `~/.config/jmpdsk/` (`$JMPDSK_CONFIG`), readable by you
+only. It runs Claude with the permission mode you pick; the default,
+`bypassPermissions`, runs tools without asking. Usage polling reads the
+Claude login token from `~/.claude/.credentials.json` and sends it only to
+`api.anthropic.com`. API and OpenRouter keys are read fresh for each
+session and passed only to that account's `claude` processes; they are
+never logged or shown. No session gets the server's own
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL`.
 
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). The Lucide icons in
 `app/src/icons/lucide/` are under the ISC license in that folder.
 
-# For agents
+## Agents
 
 Agents working in a workspace follow [AGENTS.md](AGENTS.md): status lines,
 artifacts, the doc rules. `jmpdsk guide` prints it.

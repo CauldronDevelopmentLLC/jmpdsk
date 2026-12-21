@@ -28,9 +28,9 @@ function select(l) {
   if (t) t.item = it
 }
 
-// Edit: text files, pages' source.  Cancel with unsaved changes asks: resume, discard or save.
+// Edit: text files, pages' source.  View with unsaved changes asks: resume, discard or save.
 const editable = computed(() => !v.value.view || v.value.rendered), editing = ref(false), ed = ref()
-const cancel = async () => await leave(f.value.url) && (editing.value = false)
+const view = async () => await leave(f.value.url) && (editing.value = false)
 
 const {copied, copy: copyIt} = useCopy()
 const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
@@ -43,7 +43,7 @@ const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
     <template v-if="editing">
       <button class="ag-btn" :disabled="!unsaved.has(f.url)" title="Save (Ctrl+S)" @click="ed.save()">
         <Icon n="save"/>Save</button>
-      <button class="ag-btn" @click="cancel"><Icon n="x"/>Cancel</button>
+      <button class="ag-btn" @click="view"><Icon n="show"/>View</button>
     </template>
     <button v-else-if="editable" class="ag-icon" title="Edit" @click="editing = true"><Icon n="edit"/></button>
     <button v-if="v.rendered && !editing" class="ag-icon" :class="{on: source}" title="Source" @click="source = !source">
