@@ -154,8 +154,8 @@ def doing(r, kind, **tool):
 
 
 def on_message(sid, r, m):
-  from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, SystemMessage, TextBlock, \
-    ToolUseBlock, UserMessage
+  from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, SystemMessage, TaskNotificationMessage, \
+    TaskUpdatedMessage, TextBlock, ToolUseBlock, UserMessage
   if isinstance(m, StreamEvent):
     e, t = m.event, m.event.get('type')
     if m.parent_tool_use_id: return
@@ -193,6 +193,12 @@ def on_message(sid, r, m):
     with cond:
       r['error'] = 'Stopped.' if r.get('stopping') else '\n'.join(m.errors or []) or m.result or m.subtype
       if m.api_error_status: r['error'] += f' (HTTP {m.api_error_status})'
+  elif isinstance(m, (TaskUpdatedMessage, TaskNotificationMessage)) and m.status in ('killed', 'stopped'):
+    with cond:  # a background agent stopped (stop_agent, TaskStop): no SubagentStop follows
+      a = sessions.sessions.get(sid, {}).get('agents', {}).get(m.task_id)
+      if a and not a['finished']:
+        a['stopped'], a['busy'] = True, None
+        changed(True)
   elif isinstance(m, SystemMessage) and m.subtype == 'session_title_changed':  # /rename
     with cond:
       s = sessions.sessions.get(sid)
@@ -532,6 +538,16 @@ def stop(q):
   return 200, {}
 
 
+def stop_agent(q):
+  'Stop background agent q["agent"] of a session this server drives.  Its task id is its agent id.'
+  with cond:
+    c, a = clients.get(q['id']), sessions.sessions.get(q['id'], {}).get('agents', {}).get(q.get('agent'))
+    if not c or not a or a['finished'] or a.get('stopped'): return 404, dict(error = 'Not running')
+  try: asyncio.run_coroutine_threadsafe(c.stop_task(q['agent']), loop).result(10)
+  except Exception as e: return 500, dict(error = f'{type(e).__name__}: {e}')
+  return 200, {}
+
+
 def move(src, dst):
   'Move a session .jsonl and its folder; never overwrite.'
   pairs = [(src, dst)] + ([(src[:-6], dst[:-6])] if os.path.isdir(src[:-6]) else [])
@@ -687,6 +703,6 @@ def models(cwd):
 
 
 POST = dict(send = send, new = new, cancel = cancel, retry = retry, answer = answer,
-  stop = stop, archive = archive, restore = restore, delete = delete, account = account, spawn = spawn,
-  settings = set_settings, branch = branch)
+  stop = stop, stop_agent = stop_agent, archive = archive, restore = restore, delete = delete,
+  account = account, spawn = spawn, settings = set_settings, branch = branch)
 GET = dict(spawned = spawned, wait = wait)

@@ -58,7 +58,7 @@ export const nodes = computed(() => {
   for (const ss of s.sessions) {
     const desc = ss.title || ss.id.slice(0, 8)
     add({...ss, kind: 'session', desc, st: ss.stopped ? 'stopped' : ss.state, run: ss.state !== 'ended'})
-    for (const a of ss.agents) add({...a, kind: 'agent', session: desc,
+    for (const a of ss.agents) add({...a, kind: 'agent', session: desc, sid: ss.id,
       repo: ss.repo, cwd: ss.cwd, desc: a.desc || a.type || a.id, run: !a.finished && !a.stopped,
       st: a.stopped ? 'stopped' : a.finished ? 'finished' : 'running'})
     if (ss.timers?.length) m.set('timers:' + ss.id,

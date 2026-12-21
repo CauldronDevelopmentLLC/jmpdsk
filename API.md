@@ -291,7 +291,8 @@ session that never wrote a transcript is dropped. `busy`: when
 the running tool call started (PreToolUse without PostToolUse yet).
 `stopped`: an unfinished agent that died with its session's process (a
 SessionStart or SessionEnd came, or it has been silent for 10 min at start),
-or that its session stopped (its transcript ends with an interruption).
+or that its session stopped (its transcript ends with an interruption, or
+the CLI reports its task killed).
 
 `timers`: the session's Claude Code scheduled jobs (CronCreate), sorted by
 `next`:
@@ -801,6 +802,10 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   a question or denies a tool. 404 when the ask is gone.
 - `/_remote/stop` `{id}` → `{}`. Interrupts the turn and denies open asks.
   The client, its background agents and timers stay. 404 when no turn runs.
+- `/_remote/stop_agent` `{id, agent}` → `{}`. Stops background agent `agent`
+  of session `id` (`stop_task`; its task id is its agent id). It shows as
+  `stopped` once the CLI reports it killed. 404 unless the session's client
+  runs and the agent is neither finished nor stopped.
 - `/_remote/archive` `{id}` → `{}`. Moves `<id>.jsonl` and `<id>/` to
   `~/.claude/archive/<project dir>/`. 409 while a turn runs; ends the
   session's client first; never overwrites. A session with no transcript
@@ -934,9 +939,9 @@ agent's settings fresh. An agent provides:
   to `approvals.add`, answered through a callback.
 - `POST`, `GET`: remote actions, `{name: f(q)}`. A POST one returns
   `(code, body)`, a GET one the body. Their names are its `actions`. The
-  app uses `send`, `stop`, `cancel`, `retry`, `answer`, `new`, `archive`,
-  `restore`, `delete`, `account`, `login`, `logout`, `commands` and `models`, and
-  only those an agent has.
+  app uses `send`, `stop`, `stop_agent`, `cancel`, `retry`, `answer`, `new`,
+  `archive`, `restore`, `delete`, `account`, `login`, `logout`, `commands` and
+  `models`, and only those an agent has.
 - `runs()` → its sessions' turn state, as in `/_remote/runs`.
 - `usage()` → `{plan, usage?, tokens?, windows?, login?, accounts?,
   account?}`, as in `agents[]`. The header shows `login`, `usage.limits`
