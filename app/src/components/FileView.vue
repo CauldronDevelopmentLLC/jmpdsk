@@ -1,6 +1,6 @@
 <!-- A repo file (item "file:...", lib/files.js) in its
-     viewer (lib/viewers.js), else as text.  A page (markdown, HTML) toggles
-     to its source, shown when lines are asked for.  Selecting lines puts them
+     viewer (lib/viewers.js), else as text.  A page (markdown, HTML) shows its
+     source when lines are asked for; the eye goes back to the page.  Selecting lines puts them
      in the tab's item (alone in a browser tab: in its URL). -->
 <script setup>
 import {computed, defineAsyncComponent, ref, watch} from 'vue'
@@ -14,11 +14,8 @@ const EditView = defineAsyncComponent(() => import('./EditView.vue'))  // CodeMi
 
 const props = defineProps({item: String})
 const f = computed(() => parseItem(props.item)), v = computed(() => viewerOf(f.value.path))
-const lines = ref(f.value.lines), source = ref(!!lines.value)
-watch(() => f.value.lines, l => {
-  lines.value = l
-  if (l) source.value = true
-})
+const lines = ref(f.value.lines)
+watch(() => f.value.lines, l => lines.value = l)
 
 function select(l) {
   lines.value = l
@@ -46,14 +43,14 @@ const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
       <button class="ag-btn" @click="view"><Icon n="show"/>View</button>
     </template>
     <button v-else-if="editable" class="ag-icon" title="Edit" @click="editing = true"><Icon n="edit"/></button>
-    <button v-if="v.rendered && !editing" class="ag-icon" :class="{on: source}" title="Source" @click="source = !source">
-      <Icon n="code"/></button>
+    <button v-if="v.rendered && lines && !editing" class="ag-icon" title="View" @click="select(null)">
+      <Icon n="show"/></button>
     <button class="ag-icon" :title="copied ? 'Copied' : 'Copy link: ' + fileRef(f.repo, f.path, lines)" @click="copy">
       <Icon :n="copied ? 'check' : 'link'"/></button>
     <a class="ag-icon" :href="f.url" target="_blank" title="Raw file"><Icon n="popout"/></a>
   </div>
   <EditView v-if="editing" ref="ed" :key="f.url" :url="f.url" :path="f.path" :lines="lines"/>
-  <component :is="v.view" v-else-if="v.view && !(v.rendered && source)" :url="f.url + f.hash"/>
+  <component :is="v.view" v-else-if="v.view && !(v.rendered && lines)" :url="f.url + f.hash"/>
   <CodeView v-else :key="f.url" :url="f.url" :path="f.path" :lines="lines" @lines="select"/>
 </template>
 
@@ -63,5 +60,4 @@ const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
 .path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--w-muted); }
 .path b { color: var(--w-ink); font-weight: 600; }
 .bar .ag-btn { padding: 1px 10px; }
-.ag-icon.on { color: var(--w-ink); background: color-mix(in srgb, var(--w-saas) 18%, transparent); }
 </style>

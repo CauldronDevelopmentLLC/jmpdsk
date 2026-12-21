@@ -142,6 +142,42 @@ b[data-who], .card-h b { color: var(--who); }
 .md th, .md td { border: 1px solid var(--w-rule); padding: 3px 8px; text-align: left; vertical-align: top; }
 .md img { max-width: 100%; }
 
+/* A markdown doc (DocView.vue): GitHub's markdown style */
+.md.doc { --gh-bg: #fff; --gh-fg: #1f2328; --gh-muted: #59636e; --gh-rule: #d1d9e0; --gh-rule-a: #d1d9e0b3;
+  --gh-code: #818b981f; --gh-pre: #f6f8fa; --gh-link: #0969da;
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  color: var(--gh-fg); background: var(--gh-bg); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .md.doc { --gh-bg: #0d1117; --gh-fg: #f0f6fc; --gh-muted: #9198a1;
+    --gh-rule: #3d444d; --gh-rule-a: #3d444db3; --gh-code: #656c7633; --gh-pre: #151b23; --gh-link: #4493f8; }
+}
+.md.doc h1, .md.doc h2, .md.doc h3, .md.doc h4, .md.doc h5, .md.doc h6 {
+  margin: 24px 0 16px; font-weight: 600; line-height: 1.25; }
+.md.doc h1 { font-size: 2em; padding-bottom: .3em; border-bottom: 1px solid var(--gh-rule-a); }
+.md.doc h2 { font-size: 1.5em; padding-bottom: .3em; border-bottom: 1px solid var(--gh-rule-a); }
+.md.doc h3 { font-size: 1.25em; }
+.md.doc h4 { font-size: 1em; }
+.md.doc h5 { font-size: .875em; }
+.md.doc h6 { font-size: .85em; color: var(--gh-muted); }
+.md.doc > :first-child { margin-top: 0; }
+.md.doc :is(p, blockquote, ul, ol, dl, table, pre, details) { margin: 0 0 16px; }
+.md.doc :is(ul, ol) { padding-left: 2em; }
+.md.doc :is(ul, ol) :is(ul, ol) { margin: 0; }
+.md.doc li + li { margin-top: .25em; }
+.md.doc a { color: var(--gh-link); text-decoration: none; }
+.md.doc a:hover { text-decoration: underline; }
+.md.doc code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 85%; padding: .2em .4em; border-radius: 6px; background: var(--gh-code); }
+.md.doc pre { padding: 16px; border-radius: 6px; font-size: 85%; line-height: 1.45; background: var(--gh-pre); }
+.md.doc pre code { font-size: 100%; padding: 0; background: none; }
+.md.doc blockquote { padding: 0 1em; border-left: .25em solid var(--gh-rule); color: var(--gh-muted); }
+.md.doc table { font-size: inherit; }
+.md.doc :is(th, td) { padding: 6px 13px; border: 1px solid var(--gh-rule); }
+.md.doc th { font-weight: 600; }
+.md.doc tr:nth-child(2n) { background: var(--gh-pre); }
+.md.doc hr { height: .25em; margin: 24px 0; padding: 0; border: 0; background: var(--gh-rule); }
+.md.doc .code-copy { background: var(--gh-pre); }
+
 /* Highlighted code (lib/highlight.js): the light theme's colors, in dark mode the dark one's */
 .shiki span { color: var(--shiki-light); font-style: var(--shiki-light-font-style);
   font-weight: var(--shiki-light-font-weight); }
