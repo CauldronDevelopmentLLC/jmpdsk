@@ -1298,7 +1298,7 @@ def cli(args):
     if d.get('state') == 'none': d['state'] = None
     if o.pcmd == 'new': call('POST', '/_issues/projects', dict(project = dict(d, key = o.key)))
     else: call('PATCH', '/_issues/projects/' + quote(o.key), dict(d, key = o.rename) if o.rename else d)
-    print(o.rename or o.key)
+    print(getattr(o, 'rename', None) or o.key)  # only set has --rename
   elif o.cmd == 'export':
     json.dump(call('GET', '/_issues/export?repo=' + quote(o.repo), None, 120), sys.stdout, ensure_ascii = False)
     print()
