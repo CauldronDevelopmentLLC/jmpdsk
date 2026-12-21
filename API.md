@@ -290,7 +290,8 @@ Times are epoch seconds. `agent`: the id of the kind of agent (in
 session that never wrote a transcript is dropped. `busy`: when
 the running tool call started (PreToolUse without PostToolUse yet).
 `stopped`: an unfinished agent that died with its session's process (a
-SessionStart or SessionEnd came, or it has been silent for 10 min at start).
+SessionStart or SessionEnd came, or it has been silent for 10 min at start),
+or that its session stopped (its transcript ends with an interruption).
 
 `timers`: the session's Claude Code scheduled jobs (CronCreate), sorted by
 `next`:

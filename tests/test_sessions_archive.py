@@ -124,5 +124,15 @@ class Records(unittest.TestCase):
       dict(type = 'attachment', attachment = dict(type = 'other'))))
     self.assertEqual(list(sessions.records(data)), [dict(type = 'user', t = 'T', message = dict(content = 'hi'))])
 
+  def test_interrupted(self):
+    'A transcript ending with an interruption is a stopped agent.'
+    p = os.path.join(tmp.name, 'stopped.jsonl')
+    line = lambda text: json.dumps(dict(type = 'user', message = dict(content = [dict(type = 'text', text = text)])))
+    with open(p, 'w') as f: f.write(line('go') + '\n' + line('[Request interrupted by user for tool use]') + '\n')
+    self.assertTrue(sessions.interrupted(p))
+    with open(p, 'a') as f: f.write(line('resumed') + '\n')
+    self.assertFalse(sessions.interrupted(p))
+    self.assertFalse(sessions.interrupted(p + '.gone'))
+
 
 if __name__ == '__main__': unittest.main()

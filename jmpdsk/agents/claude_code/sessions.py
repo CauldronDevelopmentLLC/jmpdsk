@@ -60,6 +60,15 @@ def context_of(path):
   return {}
 
 
+def interrupted(path):
+  'The transcript ends with an interruption: a stopped agent, which sends no hook.'
+  try:
+    with open(path, 'rb') as f:
+      f.seek(max(0, os.path.getsize(path) - 4096))
+      return b'[Request interrupted by user' in f.read().rstrip().rsplit(b'\n', 1)[-1]
+  except OSError: return False
+
+
 def epoch(t):
   'A transcript timestamp in epoch seconds, or None.'
   try: return datetime.fromisoformat(t.replace('Z', '+00:00')).timestamp()
@@ -146,6 +155,9 @@ def on_hook(e):
     # Agents die with their session's process; they never send SubagentStop
     for a in s['agents'].values():
       if not a['finished']: a['stopped'], a['busy'] = True, None
+  if not aid:  # a subagent stopped by its session
+    for a in s['agents'].values():
+      if not a['finished'] and not a.get('stopped') and interrupted(a['path']): a['stopped'], a['busy'] = True, None
   x = agent(s, aid, t) if aid else s
   x['last'] = t
   if aid and ev != 'SessionStart': x['stopped'] = False
@@ -210,8 +222,8 @@ def seed():
       a.update(context_of(p))
       # Workflow agents' meta has no "finished"; quiet for 10 min counts as done
       a['finished'] = read_json(p[:-6] + '.meta.json').get('finished', at < now - 600)
-      # Unfinished but silent for 10 min: most likely died with its session
-      a['stopped'] = not a['finished'] and at < now - 600
+      # Unfinished but stopped, or silent for 10 min: most likely died with its session
+      a['stopped'] = not a['finished'] and (at < now - 600 or interrupted(p))
 
 
 archive_info = {}  # archived transcript path -> session info
