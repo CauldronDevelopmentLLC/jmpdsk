@@ -83,7 +83,7 @@ function state(doc, lang) {
     keymap.of([{key: 'Mod-s', run: () => (save(), true), preventDefault: true}, indentWithTab,
       ...defaultKeymap, ...historyKeymap, ...searchKeymap])]})
 }
-const mark = () => view.state.doc.eq(savedDoc) ? unsaved.delete(props.url) : unsaved.add(props.url)
+const mark = () => view.state.doc.eq(savedDoc) ? unsaved.delete(props.url) : unsaved.set(props.url, save)
 
 onMounted(async () => {
   const [text, lang] = await Promise.all([fetchFile(), LANGS[props.path.split('.').pop().toLowerCase()]?.()])

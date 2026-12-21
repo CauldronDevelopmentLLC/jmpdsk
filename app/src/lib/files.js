@@ -6,7 +6,7 @@ import {computed, reactive, shallowReactive} from 'vue'
 import {memo} from './format.js'
 import {workspace} from './store.js'
 import {layout} from './layout.js'
-import {openDialog} from './dialog.js'
+import {openDialog, unsavedAsk} from './dialog.js'
 import RepoDialog from '../components/RepoDialog.vue'
 import RemoveRepoDialog from '../components/RemoveRepoDialog.vue'
 
@@ -14,9 +14,16 @@ export const repoKeys = computed(() => (workspace.value.repos || []).map(r => r.
 export const lists = shallowReactive({})  // by repo: {files, all, truncated}
 const pending = {}  // by repo: its fetch
 
-// Urls of files with unsaved edits (EditView.vue): leaving the page asks first
-export const unsaved = reactive(new Set())
+// Files with unsaved edits (EditView.vue): url to its save.  Leaving the page asks first.
+export const unsaved = reactive(new Map())
 addEventListener('beforeunload', e => unsaved.size && e.preventDefault())
+
+// Before leaving url's editor: asks resume, discard or save if unsaved.  True to go on.
+export async function leave(url) {
+  const a = unsaved.has(url) && await unsavedAsk()
+  if (a === true) await unsaved.get(url)()
+  return a !== undefined && (a === 'Discard' || !unsaved.has(url))
+}
 
 // Fetch repo's list: every file with the Files pane's "All files", else git's view
 export function load(repo, all = layout.allFiles) {

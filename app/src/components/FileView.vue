@@ -5,8 +5,7 @@
 <script setup>
 import {computed, defineAsyncComponent, ref, watch} from 'vue'
 import {useCopy} from '../lib/clipboard.js'
-import {confirm} from '../lib/dialog.js'
-import {fileItem, fileRef, parseItem, unsaved} from '../lib/files.js'
+import {fileItem, fileRef, leave, parseItem, unsaved} from '../lib/files.js'
 import {tabOf} from '../lib/layout.js'
 import {viewerOf} from '../lib/viewers.js'
 import CodeView from './CodeView.vue'
@@ -29,12 +28,9 @@ function select(l) {
   if (t) t.item = it
 }
 
-// Edit: text files, pages' source.  Done asks before dropping unsaved changes.
+// Edit: text files, pages' source.  Cancel with unsaved changes asks: resume, discard or save.
 const editable = computed(() => !v.value.view || v.value.rendered), editing = ref(false), ed = ref()
-async function done() {
-  if (unsaved.has(f.value.url) && !await confirm('Drop your unsaved changes?', 'Drop')) return
-  editing.value = false
-}
+const cancel = async () => await leave(f.value.url) && (editing.value = false)
 
 const {copied, copy: copyIt} = useCopy()
 const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
@@ -47,7 +43,7 @@ const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
     <template v-if="editing">
       <button class="ag-btn" :disabled="!unsaved.has(f.url)" title="Save (Ctrl+S)" @click="ed.save()">
         <Icon n="save"/>Save</button>
-      <button class="ag-btn" @click="done"><Icon n="check"/>Done</button>
+      <button class="ag-btn" @click="cancel"><Icon n="x"/>Cancel</button>
     </template>
     <button v-else-if="editable" class="ag-icon" title="Edit" @click="editing = true"><Icon n="edit"/></button>
     <button v-if="v.rendered && !editing" class="ag-icon" :class="{on: source}" title="Source" @click="source = !source">

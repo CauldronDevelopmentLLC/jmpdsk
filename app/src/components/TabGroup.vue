@@ -4,8 +4,7 @@
 import {computed, ref} from 'vue'
 import {layout, closeTab, moveTab, popOut, sansLines, select} from '../lib/layout.js'
 import {ctxPct, itemInfo, nodes, waitsOf} from '../lib/store.js'
-import {parseItem, unsaved} from '../lib/files.js'
-import {confirm} from '../lib/dialog.js'
+import {leave, parseItem, unsaved} from '../lib/files.js'
 import {heat} from '../lib/format.js'
 import Icon from './Icon.vue'
 import TermName from './TermName.vue'
@@ -21,8 +20,8 @@ const info = t => t.item ? itemInfo(t.item) : {icon: 'add', title: 'New tab'}
 const term = t => t.item?.startsWith('term:') && t.item.slice(5)
 // A file's tab with unsaved edits: marked; closing, reloading or popping it out asks first
 const dirty = t => t.item?.startsWith('file:') && unsaved.has(parseItem(t.item).url)
-const sure = async (t, ok) => !dirty(t) || await confirm('Drop your unsaved changes?', ok)
-const close = async t => term(t) ? closeTerm(term(t)) : await sure(t, 'Close') && closeTab(props.gi, t)
+const sure = t => !dirty(t) || leave(parseItem(t.item).url)
+const close = async t => term(t) ? closeTerm(term(t)) : await sure(t) && closeTab(props.gi, t)
 // An agent's or session's tab: waiting on the owner, or working
 const status = t => {
   const x = nodes.value.get(t.item)
@@ -38,8 +37,8 @@ const naming = ref(null)  // the tab whose terminal is being renamed
 const menu = ref(null)  // {x, y, t}
 const openMenu = (e, t) => menu.value = {x: e.clientX, y: e.clientY, t}
 const items = t => [
-  ...t.item ? [['reload', 'Reload', async () => await sure(t, 'Reload') && (t.n = (t.n || 0) + 1)],
-    ['popout', 'Open in its own browser tab', async () => await sure(t, 'Open') && popOut(t.item)]] : [],
+  ...t.item ? [['reload', 'Reload', async () => await sure(t) && (t.n = (t.n || 0) + 1)],
+    ['popout', 'Open in its own browser tab', async () => await sure(t) && popOut(t.item)]] : [],
   ...term(t) ? [['edit', 'Rename…', () => naming.value = t.id],
     ['settings', 'Configure…', () => configure(term(t))]] : [],
   ['zoomIn', 'Zoom in', () => zoomTab(t, 1), true], ['zoomOut', 'Zoom out', () => zoomTab(t, -1), true],
