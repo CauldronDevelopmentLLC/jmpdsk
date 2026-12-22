@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs or updates jmpdsk in $SBX_IMAGES/jmpdsk, in the update-hook's
-# sandbox: the repo's dist/jmpdsk-latest.whl with its dependencies, from PyPI,
+# sandbox: the repo's dist/jmpdsk-latest.whl with its latest dependencies, from PyPI,
 # the extension and the scripts and Brave settings beside this file
 app=jmpdsk
 . "$SBX_LIB/app.sh"
@@ -8,13 +8,17 @@ app=jmpdsk
 here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 wheel=$(realpath /src/dist/jmpdsk-latest.whl)
 
-# The version: a hash of all it installs
-version=$( (cat "$wheel"; find /src/extension "$here" -type f -print0 |
+# The version: a hash of all it installs, with the dependencies' latest
+# versions, so a new Claude Agent SDK (and its bundled CLI) updates it too
+python3 -m venv "$tmp/venv"
+deps=$("$tmp/venv/bin/pip" install -q --dry-run --ignore-installed --report - "$wheel" |
+  python3 -c 'import json, sys; [print(i["metadata"]["name"], i["metadata"]["version"])
+    for i in json.load(sys.stdin)["install"]]' | sort)
+version=$( (cat "$wheel"; echo "$deps"; find /src/extension "$here" -type f -print0 |
   sort -z | xargs -0 cat) | sha256sum | cut -c1-12)
 check "$version"
 
 log "Installing $(basename "$wheel")"
-python3 -m venv "$tmp/venv"
 "$tmp/venv/bin/pip" install -q --target "$tmp/unpacked/lib" "$wheel"
 cp -r /src/extension "$tmp/unpacked/"
 mkdir "$tmp/unpacked/bin" "$tmp/unpacked/brave"
