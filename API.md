@@ -842,12 +842,13 @@ Errors: `{"error": "..."}` with 400/404/409/500.
   the error for an unknown id. `jmpdsk session export [--cwd DIR] [ID...] >
   file` and `jmpdsk session import <file> [--cwd NEW]` call these.
 - `/_remote/commands?cwd=<dir>&agent=<id>` → `[{name, description, hint}]`: the slash
-  commands the CLI offers there, without a model call; cached per directory.
-  Insert as `/<name> `.
+  commands the CLI offers there, without a model call; cached per directory for
+  10 minutes. Insert as `/<name> `.
 - `/_remote/models?cwd=<dir>&agent=<id>` →
   `[{value, model, name, description, efforts}]`:
   the models the CLI offers (value: alias or id to send as `model`; model: the
-  version it resolves to; efforts: supported effort levels). Same cache.
+  version it resolves to; efforts: supported effort levels). Same cache, the
+  newest answer of any directory.
 - `/_remote/accounts?parent=<id>` → `{accounts, default, current}`: the
   usable accounts, the default and session `parent`'s (null if none).
 - `/_remote/spawned?ask=<id>` → `{}` until the owner answers a spawn ask

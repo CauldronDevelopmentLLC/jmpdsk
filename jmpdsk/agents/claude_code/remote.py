@@ -19,11 +19,12 @@ from ... import approvals, guide
 from ...core import bump, cond, read_json, trim
 
 loop = None
-runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: (cwd, account) -> CLI server info
+runs, clients, tasks, waits, infos, mine = {}, {}, {}, {}, {}, set()  # infos: (cwd, account) -> (time, CLI server info)
 accounts, settings = {}, {}  # session id -> account; -> {model, effort, mode}
 replies, spawns = {}, {}  # session id -> its last reply; spawn ask id -> new()'s answer
 sent = {}  # qid -> transcript size when the message went out
 RECENT = 180  # a session active this recently may be open elsewhere
+INFO_TTL = 600  # the CLI's first answer after an update may be out of date
 QUEUE = os.path.expanduser('~/.cache/jmpdsk/queue.json')
 APPROVED = os.path.expanduser('~/.cache/jmpdsk/approved.log')  # what bypassPermissions approved
 
@@ -220,7 +221,7 @@ async def connect(sid, opts, account, env):
   await c.connect()
   c.stderr, c.opts, c.env = stderr, opts, env
   info = await c.get_server_info()
-  if info: infos[opts['cwd'], account] = info
+  if info: infos[opts['cwd'], account] = time.time(), info
   clients[sid] = c
   tasks[sid] = asyncio.ensure_future(read(sid, c))
   return c
@@ -673,11 +674,19 @@ def delete(q):
   return 200, {}
 
 
+def cached(account, cwd = None):
+  "The account's newest server info, of cwd if given; None when there is none or it is too old."
+  l = [v for (d, a), v in list(infos.items()) if a == account and cwd in (None, d)]
+  at, i = max(l, key = lambda v: v[0], default = (0, None))
+  return i if time.time() - at < INFO_TTL else None
+
+
 def info(cwd):
   '''The CLI's server info for a directory (commands, models), without a model
   call.  JMPDSK_PROBE keeps `jmpdsk hook` from listing the probe as a session.'''
   account = key.default()
-  if (cwd, account) not in infos:
+  i = cached(account, cwd)
+  if i is None:
     env = key.env(account)
     async def fetch():
       from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
@@ -686,8 +695,9 @@ def info(cwd):
         await c.connect()
         return await c.get_server_info() or {}
       finally: await c.disconnect()
-    infos[cwd, account] = asyncio.run_coroutine_threadsafe(fetch(), loop).result(30)
-  return infos[cwd, account]
+    i = asyncio.run_coroutine_threadsafe(fetch(), loop).result(30)
+    infos[cwd, account] = time.time(), i
+  return i
 
 
 def slash_commands(cwd):
@@ -699,7 +709,7 @@ def models(cwd):
   'The models the CLI offers: alias or id, version, name, description, effort levels.'
   return [dict(value = m['value'], model = m.get('resolvedModel', ''), name = m.get('displayName', ''),
     description = m.get('description', ''), efforts = m.get('supportedEffortLevels', []))
-    for m in info(cwd).get('models', [])]
+    for m in (cached(key.default()) or info(cwd)).get('models', [])]
 
 
 POST = dict(send = send, new = new, cancel = cancel, retry = retry, answer = answer,
