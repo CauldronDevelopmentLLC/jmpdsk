@@ -38,10 +38,11 @@ watch(changed, paths => {
 })
 
 // Links in a markdown doc: a repo file opens in jmpdsk,
-// #anchors scroll, anything else opens in a new browser tab
+// #anchors scroll, images are the app's (a popup), anything else opens in a
+// new browser tab
 function click(e) {
   const a = e.target.closest('a[href]')
-  if (!a) return
+  if (!a || a.matches('.ag-img')) return
   e.preventDefault()
   const href = a.getAttribute('href'), u = new URL(href, location.origin + props.url)
   if (href.startsWith('#')) return e.currentTarget.querySelector(`[id="${CSS.escape(href.slice(1))}"]`)
