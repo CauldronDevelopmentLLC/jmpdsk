@@ -29,12 +29,15 @@ function select(l) {
 const editable = computed(() => !v.value.view || v.value.rendered), editing = ref(false), ed = ref()
 const view = async () => await leave(f.value.url) && (editing.value = false)
 
+// An HTML page alone in a browser tab is only the page
+const bare = computed(() => v.value.bare && !lines.value && location.hash.startsWith('#view='))
+
 const {copied, copy: copyIt} = useCopy()
 const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
 </script>
 
 <template>
-  <div class="bar">
+  <div v-if="!bare" class="bar">
     <span class="path ag-mono" :title="f.path">{{ fileRef(f.repo, f.path) }}<b v-if="lines">:{{ lines[0] }}<template
       v-if="lines[1] > lines[0]">-{{ lines[1] }}</template></b></span>
     <template v-if="editing">
