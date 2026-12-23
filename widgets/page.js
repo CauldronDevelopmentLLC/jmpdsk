@@ -22,6 +22,21 @@
     if (e.data.paths.some(p => used.has(p))) reload()
   })
 
+  // Without an origin the page's own images and videos count as another site's:
+  // a canvas they are drawn on can't be read.  Asked for by CORS, they can.
+  const own = location.origin + location.pathname.match(KEY)[0] + '/', srcs = 'img[src], video[src]'
+  const cors = (el, src) => {
+    if (el.crossOrigin === null && URL.parse?.(src, document.baseURI)?.href.startsWith(own)) el.crossOrigin = 'anonymous'
+  }
+  for (const {prototype} of [HTMLImageElement, HTMLMediaElement]) {
+    const d = Object.getOwnPropertyDescriptor(prototype, 'src')
+    Object.defineProperty(prototype, 'src', {...d, set(v) {cors(this, v); d.set.call(this, v)}})
+  }
+  new MutationObserver(l => l.forEach(({target, addedNodes}) => [target, ...addedNodes].forEach(n => {
+    if (n.matches?.(srcs)) cors(n, n.getAttribute('src'))
+    if (n !== target) n.querySelectorAll?.(srcs).forEach(e => cors(e, e.getAttribute('src')))
+  }))).observe(document, {childList: true, subtree: true, attributeFilter: ['src']})
+
   document.addEventListener('securitypolicyviolation', e => {
     const u = URL.parse?.(e.blockedURI)
     if (u && /^https?:$/.test(u.protocol) && u.host !== location.host) tell('blocked', {site: u.origin})
