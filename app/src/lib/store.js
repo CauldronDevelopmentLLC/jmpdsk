@@ -12,7 +12,7 @@ import NewSessionDialog from '../components/NewSessionDialog.vue'
 export const state = shallowRef({sessions: [], archived: [], status: {}, agents: []})
 export const runs = shallowRef({})        // remote turn state by session id
 export const workspace = shallowRef({title: '', repos: []})
-export const settings = shallowRef({macros: []})  // the app's, for every session
+export const settings = shallowRef({macros: [], sites: {}})  // the app's, for every session
 export const changed = shallowRef([])      // paths of the last file change
 export const mapped = shallowRef([])  // the map's parts changed, by the last map event (GET /_map)
 export const artifacts = shallowRef(null)  // what agents published; null until loaded
@@ -165,11 +165,11 @@ const onAgents = s => state.value = s
 
 const onWorkspace = w => workspace.value = w
 
-// The window's one stream (docs in its frames use it too): agents, turn state,
+// The window's one stream: agents, turn state,
 // terminals.  main: the whole app, which shows the artifacts agents open (not
 // a solo view).
 export function connect(main = false) {
-  const es = window.DOCS_EVENTS = new EventSource(`/_events?agents&stream=${stream}` + (main ? '&open' : ''))
+  const es = new EventSource(`/_events?agents&stream=${stream}` + (main ? '&open' : ''))
   // The stream's own open event shares the name and has no data: a new
   // stream, which follows no terminal yet.  A reconnect (the server
   // restarted, the network dropped) loads what it missed.

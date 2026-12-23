@@ -1,6 +1,7 @@
 // Tab zoom: the browser's zoom keys (Ctrl/Cmd with =, +, - or 0) and
 // Ctrl+wheel zoom a tab instead of the page.  Keys zoom the active tab, the
-// wheel the tab under the pointer; in a same-origin frame, the frame's tab.
+// wheel the tab under the pointer; in a same-origin frame, the frame's tab;
+// a sandboxed page tells its own (PageFrame.vue).
 // The browser's menu still zooms the page.
 const STEPS = [.5, .67, .75, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 const KEYS = {'=': 1, '+': 1, '-': -1, '_': -1, '0': 0}
@@ -33,8 +34,15 @@ function listen(win, tabAt) {
     {passive: false})
 }
 
+let tabOf
+export function zoomFrame(frame, d) {  // the tab holding frame
+  const t = tabOf?.(frame)
+  if (t) zoomTab(t, d)
+}
+
 // The page and each same-origin frame as it loads (a frame's events don't reach the page)
 export function zoomKeys(tabAt) {
+  tabOf = tabAt
   listen(window, tabAt)
   document.addEventListener('load', e => {
     if (e.target.tagName === 'IFRAME') try {listen(e.target.contentWindow, tabAt)} catch {}

@@ -47,8 +47,8 @@ jmpdsk artifact archive|restore|remove <id>
   name again replaces it, e.g. after a restart on a new port.
 - The session is `$CLAUDE_CODE_SESSION_ID`, which Claude Code sets
   (subagents get their parent's). `--session` overrides it.
-- Artifacts run in the browser with jmpdsk's rights. Publish only your own
-  work. Archive what is obsolete: it stays openable in the session's
+- HTML artifacts are sandboxed like docs (see Widgets); proxied servers are
+  not. Publish only your own work. Archive what is obsolete: it stays openable in the session's
   Archived group. `remove` unregisters it for good; the files stay.
 
 ## Issues
@@ -175,9 +175,8 @@ Then `<hr class="agent-divider">` and the agent detail, in this order:
 <div data-progress-chart="app"></div>   <!-- bar and chart, owner part -->
 <div data-progress="app"></div>         <!-- item table with notes and dates -->
 <div data-decisions="/myproject/docs/design.html"></div>
-<div data-progress-all></div>           <!-- one row per project (front page) -->
-<div data-decisions-all></div>          <!-- open decisions of every doc -->
-<div data-agents></div>                 <!-- running agents; needs /_/agents.js -->
+<div data-progress-all></div>           <!-- one row per project of the repo -->
+<div data-decisions-all></div>          <!-- open decisions of the repo's docs -->
 <nav data-toc></nav>                    <!-- contents, first in <body> -->
 ```
 
@@ -188,6 +187,9 @@ Then `<hr class="agent-divider">` and the agent detail, in this order:
 - Never draw progress with page-specific code. A page script may read
   `await window.PROGRESS` for text only.
 - Pages need the server; a `file://` page cannot fetch the JSON.
+- Pages are sandboxed: no storage, no jmpdsk API. They load web assets of
+  their own repo by relative URL, and `/_/`. The owner is asked about any other
+  site, so keep pages self-contained.
 
 ## Progress: from the issues only
 
@@ -256,6 +258,6 @@ After each edit, load the page and look for console errors (no output = OK):
 ```sh
 chromium --headless=new --no-sandbox --disable-gpu --enable-logging=stderr \
   --ignore-certificate-errors --virtual-time-budget=5000 --dump-dom \
-  "https://localhost:8253/myproject/docs/plan.html?noreload&token=$(cat ~/.config/jmpdsk/token)" \
+  "https://localhost:8253/myproject/docs/plan.html?page&token=$(cat ~/.config/jmpdsk/token)" \
   2>&1 >/dev/null | grep CONSOLE
 ```

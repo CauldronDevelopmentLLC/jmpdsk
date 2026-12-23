@@ -75,8 +75,8 @@ apply without a restart (`port` and the list of `agents` need one).
 
 - `/<repo>/<path>`: any file of a repo, e.g. `/myproject/docs/plan.html`
   (see Files).
-- `/_/widgets.js`, `/_/widgets.css`, `/_/agents.js`, `/_/agents.html`: the
-  shared widgets. `/_/progress.json`: built from the issues,
+- `/_/widgets.js`, `/_/widgets.css`, `/_/page.js`: the shared widgets, served
+  without signing in. `/_/progress.json`: built from the issues,
   `GET /_issues/progress` (see Issues).
 - `/`: the app (`app/dist/`). Other paths under `/` that are not a file in
   `app/dist/` and have no extension get `app/dist/index.html` (history
@@ -116,12 +116,14 @@ The app's settings, for every session and browser, in
 `icon` is a Lucide name:
 
 ```json
-{"macros": [{"text": "Commit", "icon": "git-commit-horizontal", "color": "#6ea2f2"}]}
+{"macros": [{"text": "Commit", "icon": "git-commit-horizontal", "color": "#6ea2f2"}],
+ "sites": {"/myproject/docs/plan.html": ["https://fonts.googleapis.com"]}}
 ```
 
-POST `{"macros": [...]}` replaces them all and answers the settings; the
-`settings` event follows. 400 for a blank text, a bad icon name or a color
-not `#rrggbb`.
+`sites` are the outside sites a page may load from, `*` for any (see Pages). POST either or
+both: each replaces the old one whole. It answers the settings; the `settings`
+event follows. 400 for a blank text, a bad icon name, a color not `#rrggbb` or
+a site that is neither an origin nor `*`.
 
 ## POST /_restart
 
@@ -150,9 +152,7 @@ Any file in a repo, or outside them. Docs are just files.
   root), for the directory view; `lines` is `null` for a binary file. 404 for
   a missing folder, `..` or `.git`.
 - `/_f/<absolute path>`: a file outside the repos, for `GET` and `PUT` as
-  below. It has no live-reload script, and all but PDFs are sandboxed
-  (`Content-Security-Policy: sandbox allow-scripts`): a page's scripts can't
-  reach jmpdsk, nor can it load files beside it.
+  below.
 - `GET /_files/complete?path=<typed>`: `{"url": "/_f/tmp/a.md", "names":
   ["a.md"], "up": "/"}` for a path as typed: absolute, `~/` or relative to the
   workspace's folder. `url`: where the file is, in its repo if it has one;
@@ -162,10 +162,9 @@ Any file in a repo, or outside them. Docs are just files.
 - `GET /<repo>/<path>[?head=N]`: the file, ignored ones too. A folder URL
   serves its `index.html` or `plan.html` (redirected to end in `/`).
   `head=N`: only its first N bytes, as is. `X-File-Size`: its whole size.
-  An HTML page without `head` gets the live-reload script (below) unless the
-  URL has `noreload`. `Content-Type`: the real type for HTML, CSS,
-  JavaScript, PDF and images (a page loads its relative assets from beside
-  it); else `text/plain; charset=utf-8`, or for a binary file (a NUL in its
+  At this URL no scripts run (`Content-Security-Policy: sandbox`, all but
+  PDFs); see Pages. `Content-Type`: the real type for HTML, CSS,
+  JavaScript, PDF and images; else `text/plain; charset=utf-8`, or for a binary file (a NUL in its
   first 8 KiB) its type, else `application/octet-stream`. 404 for a path
   outside the repo (after `..` and symlinks), in `.git`, or not a file.
   `X-File-Version`: its version, an opaque string (from its mtime, inode
@@ -180,6 +179,25 @@ Any file in a repo, or outside them. Docs are just files.
 
 The last 100 files served are watched: a change sends `/<repo>/<path>`
 (as requested, unquoted) on `/_events`.
+
+## Pages
+
+An HTML page may be someone else's code, so it runs sandboxed: in an origin of
+its own, without the cookie. Proxied artifacts are not: a server already runs
+code.
+
+- `GET <file URL>?page`: 302 to `/_p/<key>/<file URL>?page` for HTML, SVG and a
+  folder. Without `?page`, a browser tab opening such a file (`Sec-Fetch-Dest:
+  document`) goes to the app, `/#view=<item>`.
+- `GET /_p/<n>-<hmac>/<path>`: no sign-in, the key is enough. It opens `path`
+  under its first `n` parts, the page's scope: its repo, its artifact or, outside
+  both, its folder. Only web assets (HTML, CSS, JavaScript, JSON, images, fonts,
+  media), or any file of an artifact; no hidden files. Else 404. A new token
+  ends every key.
+- `GET /_p/<key>/<scope>/?progress`: `/_/progress.json`, only its repo's.
+- A page's policy lets it load from its scope, `/_/` and the `sites` of the
+  settings. `/_/page.js`, put first in each page, reloads it when a file it uses
+  changes and passes links, zoom and blocked sites to the app by `postMessage`.
 
 ## GET /_events (SSE)
 
@@ -207,11 +225,9 @@ The last 100 files served are watched: a change sends `/<repo>/<path>`
 - `: ping` every 15 s. No event on connect: fetch the GETs first.
 
 The browser allows only 6 HTTP/1.1 connections per host, and every open
-stream holds one, so a page opens one stream at most and shares it: the
-injected script and the app (`/_events?agents&stream=<id>`, with `&open` in
-the main window) store theirs in `window.DOCS_EVENTS`; the agents widget uses
-the page's, else, in an app frame, the app's. A doc page holds one stream;
-an app window (main or popped out) one, its doc frames none.
+stream holds one, so an app window (main or popped out) opens one
+(`/_events?agents&stream=<id>`, with `&open` in the main window) and its pages
+none.
 
 ## GET /_map[?days=N][&repo=R][&part=agents|groups]
 
@@ -441,8 +457,8 @@ same auth as everything else.
   when unknown. The files stay.
 - `/_a/<id>/...`: a file artifact at `/_a/<id>/` and `/_a/<id>/<file
   name>`; a folder's files, a folder URL serving its `index.html` (or
-  `plan.html`), else a list of links. HTML gets the live-reload script
-  unless the URL contains `noreload`. The watcher sends changed artifact
+  `plan.html`), else a list of links. HTML is sandboxed (see
+  Pages). The watcher sends changed artifact
   files under `/_a/` like docs (a folder's `index.html` also as the folder
   URL).
 - A proxy passes any method on `/_a/<name>/<rest>?<query>` to

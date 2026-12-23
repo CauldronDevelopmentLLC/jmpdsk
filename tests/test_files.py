@@ -87,13 +87,12 @@ class Files(unittest.TestCase):
     code, hs, body = self.get('/repo/a.py?head=5')
     self.assertEqual((body, hs['X-File-Size']), (b'print', '9'))
     self.assertEqual(self.get('/repo/build/out.txt')[0], 200)  # ignored, still served
-    # A page gets the live-reload script, unless ?noreload; its source with ?head
+    # A page's source, as it is: it runs elsewhere (test_pages.py)
     code, hs, body = self.get('/repo/docs/x.html')
-    self.assertEqual((hs['Content-Type'], body), ('text/html; charset=utf-8', b'<p>x' + workspace.INJECT))
-    self.assertEqual(self.get('/repo/docs/x.html?noreload')[2], b'<p>x')
+    self.assertEqual((hs['Content-Type'], body), ('text/html; charset=utf-8', b'<p>x'))
     self.assertEqual(self.get('/repo/docs/x.html?head=100')[2], b'<p>x')
     # A folder: its plan.html, at the folder's URL (redirected to /repo/docs/)
-    self.assertEqual(self.get('/repo/docs')[2], b'<p>plan' + workspace.INJECT)
+    self.assertEqual(self.get('/repo/docs')[2], b'<p>plan')
 
   def test_save(self):
     # PUT replaces an existing file, its mode kept; If-Match must be its version
@@ -129,14 +128,13 @@ class Files(unittest.TestCase):
     self.assertEqual(self.put('/repo/save.sh', b'e', Authorization = '', Cookie = cookie)[0], 403)
 
   def test_outside(self):
-    # /_f/<absolute path>: any file, sandboxed so a page's scripts can't reach jmpdsk
+    # /_f/<absolute path>: any file
     p = os.path.join(workspace.folder, 'out side/p.html')
     put(p, '<p>x')
     self.addCleanup(files.viewed.pop, p, None)
     url = '/_f' + p.replace(' ', '%20')
-    code, hs, body = self.get(url)
-    self.assertEqual((code, hs['Content-Security-Policy'], body), (200, 'sandbox allow-scripts', b'<p>x'))
-    self.assertIsNone(self.get('/repo/docs/x.html')[1]['Content-Security-Policy'])
+    code, _, body = self.get(url)
+    self.assertEqual((code, body), (200, b'<p>x'))
     self.assertEqual(self.put(url, b'y')[0], 200)
     with open(p) as f: self.assertEqual(f.read(), 'y')
     self.assertEqual(self.get('/_f/nope/a.txt')[0], 404)

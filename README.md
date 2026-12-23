@@ -193,8 +193,15 @@ the CLI (`jmpdsk issue`, see AGENTS.md).
 
 Agents publish files, folders and local web servers with `jmpdsk artifact`
 (see AGENTS.md). Each shows under its session in the Agents tree and opens
-in a tab. The x on its row removes it; the files stay. Like docs,
-artifacts run in your browser with jmpdsk's rights.
+in a tab. The x on its row removes it; the files stay. 
+### HTML pages are sandboxed
+
+A page may come from a repo you cloned, so its scripts can't reach jmpdsk,
+your files or your sessions. It can load the images, styles, scripts and data
+files of its own repo, and nothing else. When it wants another site, such as a
+font server, a bar asks you to allow that site, or all. **Settings > Sites** lists what you allowed.
+
+Proxied web servers are not sandboxed, as they already run code on the machine.
 
 ## Less typing
 

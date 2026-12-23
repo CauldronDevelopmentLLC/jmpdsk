@@ -253,9 +253,10 @@
   findToc() || ready(findToc)
 
 
-  // progress.json is next to this script
-  const src = document.currentScript.getAttribute('src')
-  const root = src.slice(0, src.lastIndexOf('/') + 1)
+  // The page is at /_p/<n>-<key>/<path>; the first n parts of path are its
+  // scope, whose ?progress is its repo's progress.json
+  const [, key, n, page] = location.pathname.match(/^(\/_p\/(\d+)-\w+)(\/.*)/)
+  const scope = key + page.split('/').slice(0, +n + 1).join('/') + '/'
 
   // An item with parts stores state only on its parts; its own state is computed
   const partsState = i => {
@@ -265,15 +266,15 @@
       s.some(x => x === 'done' || x === 'doing') ? 'doing' : 'todo'
   }
 
-  window.PROGRESS = fetch(root + 'progress.json').then(r => r.json()).then(data => {
+  window.PROGRESS = fetch(scope + '?progress').then(r => r.json()).then(data => {
     for (const p of data.projects)
       for (const i of p.items || []) if (i.parts) i.state = partsState(i)
     return data
   })
 
-  Promise.all([window.PROGRESS, import(root + 'chart.js')]).then(([data, c]) => {
+  Promise.all([window.PROGRESS, import(location.origin + '/_/chart.js')]).then(([data, c]) => {
     C = c
-    const repo = location.pathname.split('/')[1]
+    const repo = page.split('/')[1]
     const byId = id => {
       const ps = data.projects.filter(p => p.id === id)
       return ps.find(p => p.repo === repo) || (ps.length === 1 ? ps[0] : undefined)

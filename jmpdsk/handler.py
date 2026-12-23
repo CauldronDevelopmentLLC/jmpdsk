@@ -1,7 +1,7 @@
 'HTTP: repo files, widgets and the app; agents, hooks and SSE; remote actions.  See API.md.'
 import html, http.client, http.server, json, mimetypes, os, socketserver, sys, threading, time
 from urllib.parse import parse_qs, quote, unquote, urlparse
-from . import agents, approvals, artifacts, auth, files, issues, map, settings, terminals, workspace
+from . import agents, approvals, artifacts, auth, files, issues, map, pages, settings, terminals, workspace
 from .core import bump, cond, restart, versions
 
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -41,6 +41,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     body = body.encode() if isinstance(body, str) else body
     self.send_response(code)
     self.send_header('Content-Type', kind)
+    if kind.startswith('image/svg'): self.send_header('Content-Security-Policy', pages.SANDBOX)  # it can run scripts
     for k, v in headers.items(): self.send_header(k, v)
     self.send_header('Content-Length', str(len(body)))
     self.end_headers()
@@ -100,9 +101,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
   def do_GET(self):
     url = urlparse(self.path)
     if url.path == '/_cert': return self.cert()  # public: a browser trusts it before signing in
+    q = parse_qs(url.query, keep_blank_values = True)
+    if url.path.startswith('/_p/'): return self.sandboxed(url, q)  # its key signs it in
+    if url.path.startswith('/_/') and url.path != '/_/progress.json': return self.static(url)  # public: pages load them
     if not auth.check(self): return
-    q = parse_qs(url.query)
-    if url.path == '/_events': return self.events(parse_qs(url.query, keep_blank_values = True))
+    if url.path == '/_events': return self.events(q)
     if url.path == '/_workspace': return self.send_json(workspace.workspace_json)
     if url.path == '/_settings': return self.send_json(settings.load())
     if url.path == '/_workspace/folders':
@@ -143,37 +146,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
       except Exception as e: return self.send_json(dict(error = str(e)), 500)
       return self.send_body(r, 'application/gzip') if isinstance(r, bytes) else self.send_json(r)  # export: bytes
 
-    art = url.path.startswith('/_a/')
-    if art:
+    if url.path.startswith('/_a/'):
       a, rest = artifacts.find(url.path)
       if a and a['kind'] == 'proxy': return self.proxy(a, rest, url)
-      path = a and artifacts.translate(a, rest)
-    else:
-      repo, _, rel = unquote(url.path)[1:].partition('/')
-      if root := self.root(repo): return self.file(root, rel, url, q, repo == files.OUTSIDE)
-      path = workspace.translate(unquote(url.path))
+      if a and rest is None: return self.redirect(url.path + '/')
+    if at := pages.place(unquote(url.path)): return self.file(at, url, q)
+    self.static(url)
+
+  def static(self, url):
+    'A file of the widgets (/_/), which hold no secrets, or of the app.'
+    path = workspace.translate(unquote(url.path))
     if not path: return self.send_error(404)
     app = path == workspace.APP or path.startswith(workspace.APP + '/')
-    if os.path.isdir(path):
-      if not url.path.endswith('/'): return self.redirect(url.path + '/')
-      path = next((os.path.join(path, n) for n in ('index.html', 'plan.html')
-        if os.path.exists(os.path.join(path, n))), path)
-      if art and os.path.isdir(path): return self.listing(path)
+    if os.path.isdir(path): path = os.path.join(path, 'index.html')
     # History routing: an app path that is not a file gets the app
     if app and not os.path.exists(path) and '.' not in os.path.basename(url.path):
       path = os.path.join(workspace.APP, 'index.html')
     if not os.path.isfile(path): return self.send_error(404)
     with open(path, 'rb') as f: body = f.read()
-    if app or not path.endswith('.html'):
-      return self.send_body(body, mimetypes.guess_type(path)[0] or 'application/octet-stream')
-    self.page(body, url)
-
-  def page(self, body, url, headers = {}):
-    'An HTML page with the live-reload script, unless ?noreload.'
-    if 'noreload' not in url.query:
-      i = body.lower().rfind(b'</body>')
-      body = body[:i] + workspace.INJECT + body[i:] if i != -1 else body + workspace.INJECT
-    self.send_body(body, 'text/html; charset=utf-8', headers = headers)
+    self.send_body(body, mimetypes.guess_type(path)[0] or 'application/octet-stream',
+      headers = {} if app else {'Access-Control-Allow-Origin': '*'})
 
   def do_DELETE(self):
     '''DELETE /_artifacts/<id>, PUT and PATCH /_issues/..., PUT /<repo>/<path>;
@@ -184,7 +176,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if url.path.startswith('/_issues'):
       return self.issue(url, self.rfile.read(int(self.headers.get('Content-Length', 0))))
     repo, _, rel = unquote(url.path)[1:].partition('/')
-    if self.command == 'PUT' and (root := self.root(repo)): return self.save(root, rel)
+    if self.command == 'PUT' and (root := '/' if repo == files.OUTSIDE else workspace.roots.get(repo)): return self.save(root, rel)
     if self.command != 'DELETE' or not url.path.startswith('/_artifacts/'): return self.send_error(404)
     code, body = artifacts.remove(unquote(url.path[12:]))
     self.send_json(body, code)
@@ -248,41 +240,71 @@ class Handler(http.server.BaseHTTPRequestHandler):
       r.close()
       conn.close()
 
-  def listing(self, path):
+  def find(self, root, rel, url):
+    "The file rel under root, a folder's index.html or plan.html, or an artifact's folder; None once answered."
+    p = files.resolve(root, rel)
+    if p: return p
+    p = next(filter(None, (files.resolve(root, os.path.join(rel, n)) for n in ('index.html', 'plan.html'))), None)
+    d = os.path.join(root, rel)
+    if not p and '/_a/' in url.path and os.path.isdir(d) and '..' not in rel.split('/'): p = d
+    if not p: return self.send_error(404)
+    if url.path.endswith('/'): return p
+    self.redirect(url.path + '/' + ('?' + url.query if url.query else ''))
+
+  def to_app(self, path):
+    'A page opened by itself: the app shows it, sandboxed.'
+    self.redirect('/#view=' + quote(pages.item(path), safe = ''), 302)
+
+  def file(self, at, url, q):
+    '''GET /<repo>/<path>, /_f/<path>, /_a/<id>/<path>: the file at (pages.place),
+    or its first ?head=N bytes.  With ?page one that can run scripts moves to
+    its sandboxed URL; opened in a browser tab, to the app.  Here its scripts
+    never run (PDFs aside: browsers don't show them sandboxed).'''
+    root, rel, n = at
+    p, path = self.find(root, rel, url), unquote(url.path)
+    if not p: return
+    if os.path.isdir(p) or pages.active(p):
+      if 'page' in q: return self.redirect(pages.url(path, n) + '?page', 302)
+      if self.headers.get('Sec-Fetch-Dest') == 'document': return self.to_app(path)
+      if os.path.isdir(p): return self.listing(p)
+    if not path.startswith('/_a/'): files.see(p, path)  # artifacts are watched already
+    self.send_file(p, q, {} if files.kind(p) == 'application/pdf' else {'Content-Security-Policy': pages.SANDBOX})
+
+  def sandboxed(self, url, q):
+    'GET /_p/<key>/<path>: a page, or an asset in its scope.  See pages.py.'
+    path, n = pages.opened(unquote(url.path)) or (None, 0)
+    at = path and pages.place(path, n)
+    if not at or not pages.readable(path, n): return self.send_error(404)
+    hs = {'Access-Control-Allow-Origin': '*', 'Referrer-Policy': 'no-referrer'}
+    if 'progress' in q: return self.send_body(json.dumps(pages.progress(at[0])), 'application/json', headers = hs)
+    p = self.find(*at[:2], url)
+    if not p: return
+    if os.path.isdir(p) or pages.active(p):
+      if self.headers.get('Sec-Fetch-Dest') == 'document' and 'page' not in q: return self.to_app(path)
+      hs['Content-Security-Policy'] = pages.policy(path, n,
+        ('https://' if self.server.tls else 'http://') + self.headers.get('Host', ''))
+      if os.path.isdir(p): return self.listing(p, hs)
+    else: hs['Content-Security-Policy'] = pages.SANDBOX
+    if not path.startswith('/_a/'): files.see(p, path)
+    if not files.kind(p).startswith('text/html'): return self.send_file(p, q, hs)
+    with open(p, 'rb') as f: self.send_body(pages.body(f.read()), 'text/html; charset=utf-8', headers = hs)
+
+  def listing(self, path, headers = {}):
     'A folder artifact without index.html: links to its files.'
     names = sorted(n + '/' * os.path.isdir(os.path.join(path, n)) for n in os.listdir(path) if n[0] != '.')
     links = ''.join(f'<li><a href="{quote(n)}">{html.escape(n)}</a>' for n in names)
-    self.send_body(f'<!doctype html><meta charset="utf-8"><title>{html.escape(os.path.basename(path))}'
-      f'</title><ul>{links}</ul>', 'text/html; charset=utf-8')
+    self.send_body(pages.body(f'<!doctype html><title>{html.escape(os.path.basename(path))}</title><ul>{links}</ul>'
+      .encode()), 'text/html; charset=utf-8', headers = headers)
 
-  def root(self, repo):
-    'The folder of the files at /<repo>/: a repo\'s, or / for files outside them; else None.'
-    return '/' if repo == files.OUTSIDE else workspace.roots.get(repo)
-
-  def file(self, root, rel, url, q, outside = False):
-    '''GET /<repo>/<path>: file rel under repo folder root, a folder's
-    index.html or plan.html; an HTML page as page() sends it, else the first
-    ?head=N bytes if given.  One outside the repos is sandboxed: a downloaded
-    page's scripts must not reach jmpdsk (PDFs aside: browsers don't show them so).'''
-    p = files.resolve(root, rel)
-    if not p:
-      p = next(filter(None, (files.resolve(root, os.path.join(rel, n)) for n in ('index.html', 'plan.html'))), None)
-      if p and not url.path.endswith('/'): return self.redirect(url.path + '/')
-    if not p: return self.send_error(404)
-    files.see(p, unquote(url.path))
+  def send_file(self, p, q, headers):
+    'File p, or its first ?head=N bytes, with its size and version.'
     v = files.stamp(p)  # before the read: a stale one fails a save, safely
-    if p.endswith('.html') and 'head' not in q and not outside:
-      with open(p, 'rb') as f: return self.page(f.read(), url, {'X-File-Version': v})
     size = os.path.getsize(p)
     try: n = max(0, min(size, int(q.get('head', [size])[0])))
     except ValueError: return self.send_error(400)
     self.send_response(200)
-    kind = files.kind(p)
-    self.send_header('Content-Type', kind)
-    if outside and kind != 'application/pdf': self.send_header('Content-Security-Policy', 'sandbox allow-scripts')
-    self.send_header('Content-Length', str(n))
-    self.send_header('X-File-Size', str(size))
-    self.send_header('X-File-Version', v)
+    for k, x in {'Content-Type': files.kind(p), 'X-Content-Type-Options': 'nosniff', 'Content-Length': str(n),
+        'X-File-Size': str(size), 'X-File-Version': v, **headers}.items(): self.send_header(k, x)
     self.end_headers()
     with open(p, 'rb') as f:
       while n > 0 and (b := f.read(min(n, 65536))):

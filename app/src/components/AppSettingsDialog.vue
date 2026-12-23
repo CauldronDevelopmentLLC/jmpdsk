@@ -3,9 +3,10 @@
 import {shallowRef} from 'vue'
 import Icon from './Icon.vue'
 import MacrosPage from './MacrosPage.vue'
+import SitesPage from './SitesPage.vue'
 
 const emit = defineEmits(['done'])
-const pages = [{name: 'Macros', is: MacrosPage}]
+const pages = [{name: 'Macros', is: MacrosPage}, {name: 'Sites', is: SitesPage}]
 const page = shallowRef(pages[0])
 </script>
 

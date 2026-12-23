@@ -11,22 +11,6 @@ from .core import ROOT, bump, cond, read_json, walk
 WIDGETS = os.path.join(ROOT, 'widgets')
 APP = os.path.join(ROOT, 'app/dist')
 
-INJECT = b'''<script>(() => {
-  const k = 'docs-scroll:' + location.pathname
-  const y = sessionStorage.getItem(k)
-  if (y) addEventListener('load', () => scrollTo(0, +y))
-  const q = document.querySelector('[data-agents]') ? '?agents' : ''
-  const es = window.DOCS_EVENTS = new EventSource('/_events' + q)
-  // Reload only when a changed file is this page or something it loaded
-  es.onmessage = e => {
-    const used = new Set([location.pathname, ...performance.getEntriesByType('resource')
-      .map(r => new URL(r.name).pathname)])
-    if (JSON.parse(e.data).some(p => used.has(p))) {
-      sessionStorage.setItem(k, scrollY); location.reload()
-    }
-  }
-})()</script>'''
-
 path = None             # the workspace file
 ws = {}                 # its contents
 folder = None           # its folder, where the repos are
