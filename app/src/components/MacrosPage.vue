@@ -1,5 +1,5 @@
 <!-- The message box's macro buttons: each with its message, icon and color,
-     edited in place; a new one.  Each change saves itself. -->
+     edited in place; a new one.  Drag to reorder.  Each change saves itself. -->
 <script setup>
 import {computed, ref, shallowRef} from 'vue'
 import {send, settings} from '../lib/store.js'
@@ -9,6 +9,7 @@ import LucideIcon from './LucideIcon.vue'
 const SHOWN = 160  // icons at once
 const macros = computed(() => settings.value.macros)
 const ed = ref(null), f = ref({}), del = ref(null)  // indexes: the macro edited (-1 a new one), the one to delete
+const from = ref(null), to = ref(null)  // indexes: the macro dragged, the one it is over, whose place it takes
 const err = ref(''), busy = ref(false), find = ref('')
 const tags = shallowRef({})  // icon -> its search words
 import('../icons/lucide/tags.json').then(m => tags.value = m.default)
@@ -38,6 +39,19 @@ function put() {
   const m = {...f.value, text: f.value.text.trim()}
   if (m.text) save(ed.value < 0 ? [...macros.value, m] : macros.value.map((o, i) => i === ed.value ? m : o))
 }
+function dragStart(e, i) {
+  e.dataTransfer.setData('text/plain', macros.value[i].text)  // Firefox needs data
+  e.dataTransfer.effectAllowed = 'move'
+  from.value = i
+  del.value = null
+}
+const dragEnd = () => from.value = to.value = null
+function drop(i) {
+  const l = [...macros.value]
+  l.splice(i, 0, ...l.splice(from.value, 1))
+  if (i !== from.value) save(l)
+  dragEnd()
+}
 </script>
 
 <template>
@@ -62,7 +76,9 @@ function put() {
             <button type="button" class="ag-btn" @click="ed = null"><Icon n="x"/>Cancel</button>
             <button class="ag-btn pri" :disabled="busy"><Icon :n="i < 0 ? 'add' : 'check'"/>{{ i < 0 ? 'Create' : 'Save' }}</button></span>
         </form>
-        <div v-else class="row">
+        <div v-else class="row" :class="{drag: from === i, before: to === i && i < from, after: to === i && i > from}"
+            :draggable="ed === null" @dragstart="dragStart($event, i)" @dragend="dragEnd"
+            @dragover="from !== null && ($event.preventDefault(), to = i)" @drop.prevent="drop(i)">
           <span :style="{color: m.color}"><LucideIcon :n="m.icon"/></span>
           <span class="text" :title="m.text">{{ m.text }}</span>
           <span v-if="del === i" class="btns">Delete it?
@@ -85,6 +101,10 @@ function put() {
 .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
   padding: 8px 12px; font-size: .85rem; }
 .rows > * + * { border-top: 1px solid var(--w-rule); }
+.row[draggable=true] { cursor: grab; }
+.drag { opacity: .4; }
+.before { box-shadow: inset 0 2px var(--w-saas); }
+.after { box-shadow: inset 0 -2px var(--w-saas); }
 .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--w-sunk); }
 .look { display: flex; gap: 10px; align-items: end; }

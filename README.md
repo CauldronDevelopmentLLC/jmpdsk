@@ -121,7 +121,7 @@ interrupts the turn; background agents and timers keep going. Questions and
 tool approvals open as a panel to answer.
 
 Macro buttons under the message box send a message you use often, such as
-"Commit". Add them in the settings, the cog at the top right.
+"Commit". Add them in the settings, the cog at the top right; drag to reorder.
 
 **New** starts a session in a project directory; your first message starts
 it. **Fork** and **Rewind**, on your messages in the log, start a new
