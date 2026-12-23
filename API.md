@@ -85,7 +85,7 @@ apply without a restart (`port` and the list of `agents` need one).
 ## GET /_workspace
 
 ```json
-{"title": "My workspace", "repos": [{"key": "myproject", "prefix": "MP", "sites": ["localhost:3000"]},
+{"title": "My workspace", "home": "/home/me", "repos": [{"key": "myproject", "prefix": "MP", "sites": ["localhost:3000"]},
   {"key": "otherproject", "prefix": "OP", "sites": []}]}
 ```
 
@@ -120,7 +120,7 @@ pages reconnect and reload their state. Without a supervisor, e.g. a plain
 
 ## Files
 
-Any file in a repo, for viewing. Docs are just files.
+Any file in a repo, or outside them. Docs are just files.
 
 - `GET /_files?repo=<key>[&all=1]`: `{"repo": "myproject", "files":
   ["README.md", "src/a.py", ...], "all": false, "truncated": false}`, paths
@@ -134,6 +134,15 @@ Any file in a repo, for viewing. Docs are just files.
   [lines, mtime]}}` for the files directly in folder `path` (`.`: the repo's
   root), for the directory view; `lines` is `null` for a binary file. 404 for
   a missing folder, `..` or `.git`.
+- `/_f/<absolute path>`: a file outside the repos, for `GET` and `PUT` as
+  below. It has no live-reload script, and all but PDFs are sandboxed
+  (`Content-Security-Policy: sandbox allow-scripts`): a page's scripts can't
+  reach jmpdsk, nor can it load files beside it.
+- `GET /_files/complete?path=<typed>`: `{"url": "/_f/tmp/a.md", "names":
+  ["a.md"]}` for a path as typed: absolute, `~/` or relative to the
+  workspace's folder. `url`: where the file is, in its repo if it has one;
+  `null` if it is no file. `names`: at most 50 in its folder that start with
+  its last part, any case, folders ending in `/`; hidden ones only after a `.`.
 - `GET /<repo>/<path>[?head=N]`: the file, ignored ones too. A folder URL
   serves its `index.html` or `plan.html` (redirected to end in `/`).
   `head=N`: only its first N bytes, as is. `X-File-Size`: its whole size.

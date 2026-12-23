@@ -166,7 +166,8 @@ back. The layout is saved in `.jmpdsk/map.json`.
 **Files** open in view mode, rendered for markdown and HTML. The pencil
 edits, Ctrl+S saves, and View goes back, asking first if there are unsaved
 changes. If the file changes on disk while you edit, a banner offers to
-reload it or keep yours.
+reload it or keep yours. To open a file outside the repos, right-click the
+tab bar and choose Open file….
 
 **Docs** are the HTML and markdown files in a repo. Plan docs show live
 progress charts and open decisions, built from the issues (see AGENTS.md).

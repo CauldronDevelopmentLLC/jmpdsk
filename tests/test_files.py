@@ -128,6 +128,26 @@ class Files(unittest.TestCase):
     cookie = f'jmpdsk-{self.server.server_address[1]}={auth.session()}'
     self.assertEqual(self.put('/repo/save.sh', b'e', Authorization = '', Cookie = cookie)[0], 403)
 
+  def test_outside(self):
+    # /_f/<absolute path>: any file, sandboxed so a page's scripts can't reach jmpdsk
+    p = os.path.join(workspace.folder, 'out side/p.html')
+    put(p, '<p>x')
+    self.addCleanup(files.viewed.pop, p, None)
+    url = '/_f' + p.replace(' ', '%20')
+    code, hs, body = self.get(url)
+    self.assertEqual((code, hs['Content-Security-Policy'], body), (200, 'sandbox allow-scripts', b'<p>x'))
+    self.assertIsNone(self.get('/repo/docs/x.html')[1]['Content-Security-Policy'])
+    self.assertEqual(self.put(url, b'y')[0], 200)
+    with open(p) as f: self.assertEqual(f.read(), 'y')
+    self.assertEqual(self.get('/_f/nope/a.txt')[0], 404)
+    # Typed paths complete, from the workspace's folder unless absolute; a repo's file has its repo URL
+    find = lambda t: json.loads(self.get('/_files/complete?path=' + t.replace(' ', '%20'))[2])
+    self.assertEqual(find('OUT'), dict(url = None, names = ['out side/']))
+    self.assertEqual(find(p), dict(url = url, names = ['p.html']))
+    self.assertEqual(find('repo/a.py'), dict(url = '/repo/a.py', names = ['a.py']))
+    self.assertEqual(find('repo/n'), dict(url = None, names = ['new.log', 'new.txt']))
+    self.assertEqual(find('nope/x'), dict(url = None, names = []))
+
   def test_refused(self):
     for p in ['/repo/../secret.txt', '/repo/%2E%2E/secret.txt', '/repo/link.txt', '/repo/.git/HEAD',
         '/repo/build/', '/nope/a.py', '/_files/repo/a.py']:

@@ -1,4 +1,4 @@
-<!-- A repo file (item "file:...", lib/files.js) in its
+<!-- A file (item "file:...", lib/files.js) in its
      viewer (lib/viewers.js), else as text.  A page (markdown, HTML) shows its
      source when lines are asked for; the eye goes back to the page.  Selecting lines puts them
      in the tab's item (alone in a browser tab: in its URL). -->
@@ -35,7 +35,7 @@ const copy = () => copyIt(fileRef(f.value.repo, f.value.path, lines.value))
 
 <template>
   <div class="bar">
-    <span class="path ag-mono" :title="f.path">{{ f.repo }}/{{ f.path }}<b v-if="lines">:{{ lines[0] }}<template
+    <span class="path ag-mono" :title="f.path">{{ fileRef(f.repo, f.path) }}<b v-if="lines">:{{ lines[0] }}<template
       v-if="lines[1] > lines[0]">-{{ lines[1] }}</template></b></span>
     <template v-if="editing">
       <button class="ag-btn" :disabled="!unsaved.has(f.url)" title="Save (Ctrl+S)" @click="ed.save()">

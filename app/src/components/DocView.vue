@@ -1,12 +1,13 @@
 <!-- A doc.  HTML loads in an iframe without the live-reload script (one SSE
      connection per frame would exhaust the browser's per-host limit); the
-     app reloads it instead, keeping its scroll position.  Markdown renders
+     app reloads it instead, keeping its scroll position, unless it is outside
+     the repos: sandboxed, out of the app's reach.  Markdown renders
      here and is fetched again when its file changes; its outline button lists
      the headings, as on GitHub. -->
 <script setup>
 import {computed, ref, watch} from 'vue'
 import {changed} from '../lib/store.js'
-import {itemOfUrl} from '../lib/files.js'
+import {itemOfUrl, OUTSIDE} from '../lib/files.js'
 import {openItem} from '../lib/layout.js'
 import {markdown} from '../lib/format.js'
 import {vCode} from '../lib/highlight.js'
@@ -28,6 +29,7 @@ watch(changed, paths => {
   if (md) return paths.includes(decodeURIComponent(path)) && fetchMd()
   const w = frame.value?.contentWindow
   if (!w) return
+  if (path.startsWith(`/${OUTSIDE}/`)) return paths.includes(decodeURIComponent(path)) && (frame.value.src = src)
   const used = new Set([w.location.pathname, ...w.performance.getEntriesByType('resource')
     .map(r => new URL(r.name).pathname)])
   if (!paths.some(p => used.has(p))) return

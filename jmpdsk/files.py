@@ -1,14 +1,18 @@
 '''Repo files: a repo's listing (/_files) in git's view, or every file, and
-any one file under it (/<repo>/<path>).  Files served lately are watched for
-changes.'''
+any one file under it (/<repo>/<path>).  Files outside the repos are at
+/_f/<absolute path>, found by typed paths (complete).  Files served lately are
+watched for changes.'''
 import mimetypes, os, stat, subprocess, tempfile, time
 from itertools import islice
+from urllib.parse import quote
 from .core import cond
 
 SKIP = {'.git', 'node_modules', '__pycache__', '.venv', 'dist', 'build'}  # walking a non-git folder
 MAX = 50000     # files in a listing of all files
 TTL = 5         # seconds a listing is cached
 VIEWED = 100    # files watched
+HITS = 50       # names completing a path
+OUTSIDE = '_f'  # stands for a repo in the URLs of files outside them: the root folder
 RENDER = ('text/html', 'text/css', 'text/javascript', 'application/javascript', 'application/pdf', 'image/')
 cache = {}      # (root, all) -> (time, listing)
 viewed = {}     # path -> [URL, mtime] of files served lately, oldest first
@@ -52,8 +56,27 @@ def stats(root, rel):
 
 def resolve(root, rel):
   'The file rel under folder root, symlinks resolved; None if not a file, outside root or in .git.'
-  p = os.path.realpath(os.path.join(root, rel))
-  if p.startswith(root + '/') and '.git' not in p[len(root) + 1:].split('/') and os.path.isfile(p): return p
+  p, base = os.path.realpath(os.path.join(root, rel)), root.rstrip('/') + '/'
+  if p.startswith(base) and '.git' not in p[len(base):].split('/') and os.path.isfile(p): return p
+
+
+def complete(typed, folder, roots):
+  '''A path as typed, absolute, ~/ or relative to folder: {url, names}: its
+  URL if it is a file, in its repo (roots: name -> folder) if it has one, and
+  the names in its folder that start with its last part, that very name first,
+  then folders, which end in a /.'''
+  if typed == '~': return dict(url = None, names = ['~/'])
+  p = os.path.join(folder, os.path.expanduser(typed))
+  d, start = os.path.split(p)
+  names, url = [], None
+  try:
+    with os.scandir(d) as l: names = [e.name + '/' * e.is_dir() for e in l
+      if e.name.lower().startswith(start.lower()) and (e.name[0] != '.' or start[:1] == '.')]
+  except OSError: pass
+  if resolve('/', p):
+    repo, root = next(((k, r) for k, r in roots.items() if resolve(r, p)), (OUTSIDE, '/'))
+    url = quote(f'/{repo}/' + os.path.relpath(resolve(root, p), root))
+  return dict(url = url, names = sorted(names, key = lambda n: (n.rstrip('/') != start, n[-1] != '/', n.lower()))[:HITS])
 
 
 def kind(p):

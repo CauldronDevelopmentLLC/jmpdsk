@@ -3,15 +3,15 @@
 <script setup>
 import {computed, ref} from 'vue'
 import {layout, closeTab, moveTab, popOut, sansLines, select} from '../lib/layout.js'
-import {ctxPct, itemInfo, nodes, waitsOf} from '../lib/store.js'
-import {leave, parseItem, unsaved} from '../lib/files.js'
+import {agents, ctxPct, itemInfo, newSession, nodes, waitsOf} from '../lib/store.js'
+import {leave, openFile, parseItem, unsaved} from '../lib/files.js'
 import {heat} from '../lib/format.js'
 import Icon from './Icon.vue'
 import TermName from './TermName.vue'
 import TabView from './TabView.vue'
 import ContextMenu from './ContextMenu.vue'
 import {pct, zoomTab} from '../lib/zoom.js'
-import {closeTerm, configure} from '../lib/terminal.js'
+import {closeTerm, configure, newTerminal} from '../lib/terminal.js'
 
 const props = defineProps({gi: Number})
 const g = computed(() => layout.groups[props.gi])
@@ -33,17 +33,19 @@ const naming = ref(null)  // the tab whose terminal is being renamed
 
 // Drag tabs within and between groups.  While dragging, docs' iframes ignore
 // the pointer so they don't swallow the drop.
-// Right-click menu: the tab's other actions
+// Right-click menu: the tab's other actions; on the strip beside the tabs, what to open
 const menu = ref(null)  // {x, y, t}
 const openMenu = (e, t) => menu.value = {x: e.clientX, y: e.clientY, t}
-const items = t => [
+const open = ['file', 'Open file…', openFile]
+const items = t => !t ? [open, ['terminal', 'New terminal', newTerminal],
+  ...agents.value.some(m => m.actions.includes('new')) ? [['agent', 'New session…', () => newSession()]] : []] : [
   ...t.item ? [['reload', 'Reload', async () => await sure(t) && (t.n = (t.n || 0) + 1)],
     ['popout', 'Open in its own browser tab', async () => await sure(t) && popOut(t.item)]] : [],
   ...term(t) ? [['edit', 'Rename…', () => naming.value = t.id],
     ['settings', 'Configure…', () => configure(term(t))]] : [],
   ['zoomIn', 'Zoom in', () => zoomTab(t, 1), true], ['zoomOut', 'Zoom out', () => zoomTab(t, -1), true],
   ['search', `Reset zoom (${pct(t.zoom)})`, () => zoomTab(t, 0)],
-  [t.locked ? 'unlock' : 'lock', t.locked ? 'Unlock' : 'Lock', () => t.locked = !t.locked], ['x', 'Close', () => close(t)]]
+  [t.locked ? 'unlock' : 'lock', t.locked ? 'Unlock' : 'Lock', () => t.locked = !t.locked], open, ['x', 'Close', () => close(t)]]
 
 const DND = 'application/x-jmpdsk-tab'
 const over = ref(null)  // tab id, or 'end', under the pointer
@@ -72,7 +74,7 @@ function drop(e, beforeId = null) {
 <template>
   <section class="group" :class="{active: layout.active === gi}" @pointerdown="layout.active = gi">
     <div class="strip" :class="{over: over === 'end'}" @dragover="dragOver($event, 'end')"
-        @dragleave.self="over = null" @drop="drop($event)">
+        @dragleave.self="over = null" @drop="drop($event)" @contextmenu.self.prevent="openMenu($event)">
       <div v-for="t in g.tabs" :key="t.id" class="tab"
           :class="[status(t), {sel: t.id === g.sel, over: over === t.id, locked: t.locked}]"
           :title="info(t).title + (t.zoom ? ' · ' + pct(t.zoom) : '')" :data-tab="t.id" :draggable="naming !== t.id" @dragstart="dragStart($event, t)" @dragend="dragEnd"

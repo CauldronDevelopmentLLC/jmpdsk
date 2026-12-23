@@ -129,7 +129,9 @@ def urls_of(p):
   return ['/_/' + os.path.relpath(p, WIDGETS)] * p.startswith(WIDGETS + '/') + artifacts.urls_of(p)
 
 
-def workspace(): return dict(title = ws.get('title', ''), repos = [dict(key = k, **v) for k, v in repos.items()])
+def workspace():
+  return dict(title = ws.get('title', ''), home = os.path.expanduser('~'),
+    repos = [dict(key = k, **v) for k, v in repos.items()])
 
 
 def snapshot():

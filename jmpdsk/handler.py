@@ -119,6 +119,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if url.path == '/_artifacts':
       with cond: return self.send_json(artifacts.listing())
     if url.path.startswith('/_issues'): return self.issue(url)
+    if url.path == '/_files/complete':
+      return self.send_json(files.complete(q.get('path', [''])[0], workspace.folder, workspace.roots))
     if url.path == '/_files':
       r = q.get('repo', [''])[0]
       if r not in workspace.roots: return self.send_error(404)
@@ -147,7 +149,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
       path = a and artifacts.translate(a, rest)
     else:
       repo, _, rel = unquote(url.path)[1:].partition('/')
-      if repo in workspace.roots: return self.file(workspace.roots[repo], rel, url, q)
+      if root := self.root(repo): return self.file(root, rel, url, q, repo == files.OUTSIDE)
       path = workspace.translate(unquote(url.path))
     if not path: return self.send_error(404)
     app = path == workspace.APP or path.startswith(workspace.APP + '/')
@@ -181,7 +183,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if url.path.startswith('/_issues'):
       return self.issue(url, self.rfile.read(int(self.headers.get('Content-Length', 0))))
     repo, _, rel = unquote(url.path)[1:].partition('/')
-    if self.command == 'PUT' and repo in workspace.roots: return self.save(workspace.roots[repo], rel)
+    if self.command == 'PUT' and (root := self.root(repo)): return self.save(root, rel)
     if self.command != 'DELETE' or not url.path.startswith('/_artifacts/'): return self.send_error(404)
     code, body = artifacts.remove(unquote(url.path[12:]))
     self.send_json(body, code)
@@ -252,10 +254,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     self.send_body(f'<!doctype html><meta charset="utf-8"><title>{html.escape(os.path.basename(path))}'
       f'</title><ul>{links}</ul>', 'text/html; charset=utf-8')
 
-  def file(self, root, rel, url, q):
+  def root(self, repo):
+    'The folder of the files at /<repo>/: a repo\'s, or / for files outside them; else None.'
+    return '/' if repo == files.OUTSIDE else workspace.roots.get(repo)
+
+  def file(self, root, rel, url, q, outside = False):
     '''GET /<repo>/<path>: file rel under repo folder root, a folder's
     index.html or plan.html; an HTML page as page() sends it, else the first
-    ?head=N bytes if given.'''
+    ?head=N bytes if given.  One outside the repos is sandboxed: a downloaded
+    page's scripts must not reach jmpdsk (PDFs aside: browsers don't show them so).'''
     p = files.resolve(root, rel)
     if not p:
       p = next(filter(None, (files.resolve(root, os.path.join(rel, n)) for n in ('index.html', 'plan.html'))), None)
@@ -263,13 +270,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if not p: return self.send_error(404)
     files.see(p, unquote(url.path))
     v = files.stamp(p)  # before the read: a stale one fails a save, safely
-    if p.endswith('.html') and 'head' not in q:
+    if p.endswith('.html') and 'head' not in q and not outside:
       with open(p, 'rb') as f: return self.page(f.read(), url, {'X-File-Version': v})
     size = os.path.getsize(p)
     try: n = max(0, min(size, int(q.get('head', [size])[0])))
     except ValueError: return self.send_error(400)
     self.send_response(200)
-    self.send_header('Content-Type', files.kind(p))
+    kind = files.kind(p)
+    self.send_header('Content-Type', kind)
+    if outside and kind != 'application/pdf': self.send_header('Content-Security-Policy', 'sandbox allow-scripts')
     self.send_header('Content-Length', str(n))
     self.send_header('X-File-Size', str(size))
     self.send_header('X-File-Version', v)

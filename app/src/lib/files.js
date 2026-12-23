@@ -1,14 +1,18 @@
 // Repo files: each repo's list (/_files), fetched on first use and kept; a
 // file is at /<repo>/<path>.  File refs in text (repo/path:10-20) and tab
 // items: "file:<repo>/<path>" with #L10 or #L10-L20, or a page's #anchor;
-// folders "dir:<repo>/<path>".
+// folders "dir:<repo>/<path>".  For a file outside the repos, repo is OUTSIDE
+// and path the absolute one without its first /.
 import {computed, reactive, shallowReactive} from 'vue'
 import {memo} from './format.js'
 import {workspace} from './store.js'
-import {layout} from './layout.js'
+import {layout, openItem} from './layout.js'
 import {openDialog, unsavedAsk} from './dialog.js'
 import RepoDialog from '../components/RepoDialog.vue'
 import RemoveRepoDialog from '../components/RemoveRepoDialog.vue'
+import OpenFileDialog from '../components/OpenFileDialog.vue'
+
+export const OUTSIDE = '_f'
 
 export const repoKeys = computed(() => (workspace.value.repos || []).map(r => r.key))
 export const lists = shallowReactive({})  // by repo: {files, all, truncated}
@@ -40,6 +44,12 @@ export const addRepo = () => openDialog(RepoDialog)
 export const editRepo = name => openDialog(RepoDialog, {repo: workspace.value.repos.find(r => r.key === name)})
 export const removeRepo = name => openDialog(RemoveRepoDialog, {repo: name})
 
+// Ask for a path, in a repo or not, and open the file in a tab
+export async function openFile() {
+  const url = await openDialog(OpenFileDialog)
+  if (url) openItem(itemOfUrl(url))
+}
+
 // Loaded files by base name: [[repo, path]]
 const byName = computed(() => {
   const m = new Map()
@@ -51,16 +61,24 @@ const byName = computed(() => {
 })
 
 // The file p names, [repo, path]: after a repo's folder (repo/path, /repo/path,
-// ~/projects/repo/path) a file of its list, else the one loaded file whose path
-// ends in p; null when several do
+// ~/projects/repo/path) a file of its list, else for an absolute or ~/ path the
+// file outside the repos, else the one loaded file whose path ends in p; null
+// when several do
 export function fileOf(p) {
   loadAll()
   p = p.replace(/^\.\//, '')
   const tail = byName.value.get(p.slice(p.lastIndexOf('/') + 1)) || []
   const s = '/' + p, l = tail.filter(([r, f]) => s.endsWith(`/${r}/${f}`))
   if (l.length) return l[0]
+  if (/^~?\//.test(p)) return outside(p)
   const m = tail.filter(([, f]) => s.endsWith('/' + f))
   if (m.length) return m.length === 1 ? m[0] : null
+}
+// Named like a file (an extension, in a folder) and not one of the server's URLs
+function outside(p) {
+  const abs = p.replace(/^~/, workspace.value.home)
+  return /^\/[^/_][^/]*\/.*[^/]\.[a-z]\w*$/i.test(abs) && !repoKeys.value.includes(splitUrl(abs)[0]) ?
+    [OUTSIDE, abs.slice(1)] : null
 }
 // A url /repo/path as [repo, path]
 export const splitUrl = u => {
@@ -70,7 +88,7 @@ export const splitUrl = u => {
 
 // Lines [a, b] as a ref's ":10-20" and an item's "#L10-L20"
 const span = (l, s = '') => l ? s + l[0] + (l[1] > l[0] ? '-' + s + l[1] : '') : ''
-export const fileRef = (repo, path, l) => `${repo}/${path}` + (l ? ':' + span(l) : '')
+export const fileRef = (repo, path, l) => (repo === OUTSIDE ? '' : repo) + '/' + path + (l ? ':' + span(l) : '')
 export const fileItem = (repo, path, l, hash = '') => `file:${repo}/${path}` + (l ? '#' + span(l, 'L') : hash)
 
 // A file item: {repo, path, lines, hash, url}
@@ -88,10 +106,10 @@ export const parseDir = item => {
   return {repo, path: p.join('/')}
 }
 
-// A url path (/repo/path#anchor) of a repo file as a file item; else undefined
+// A url path (/repo/path#anchor) of a file as a file item; else undefined
 export function itemOfUrl(u) {
   const [p, hash = ''] = (u || '').split(/(?=#)/), [repo, path] = splitUrl(decodeURIComponent(p))
-  if (repoKeys.value.includes(repo)) return fileItem(repo, path, null, hash)
+  if (repo === OUTSIDE || repoKeys.value.includes(repo)) return fileItem(repo, path, null, hash)
 }
 
 // A filter: what of a thing (itself) has every word of q, any case
