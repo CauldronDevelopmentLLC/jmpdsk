@@ -2,7 +2,7 @@
      Code extension shows them) with token totals in tooltips, also on the
      login when sessions can be billed per token (a key); what waits on the
      owner; the notifications switch, the timers count, the tab group
-     layout control and Restart server -->
+     layout control, Restart server and the settings -->
 <script setup>
 import {computed} from 'vue'
 import {agents, state, now, timers, can, post, send, notifyState, enableNotify} from '../lib/store.js'
@@ -10,6 +10,7 @@ import {ago, kTok, cronText, until, heat} from '../lib/format.js'
 import {layout, setGroups} from '../lib/layout.js'
 import {openDialog, confirm, fail} from '../lib/dialog.js'
 import Icon from './Icon.vue'
+import AppSettingsDialog from './AppSettingsDialog.vue'
 import LoginDialog from './LoginDialog.vue'
 import WaitingBanner from './WaitingBanner.vue'
 
@@ -89,6 +90,7 @@ const timersTip = computed(() => timers.value.map(t => `${t.session}: ${cronText
           <i v-for="k in n" :key="k"></i></button>
       </span>
       <button class="ag-icon" @click="restart" title="Restart server"><Icon n="reload"/></button>
+      <button class="ag-icon" @click="openDialog(AppSettingsDialog)" title="Settings"><Icon n="settings"/></button>
     </span>
   </header>
 </template>

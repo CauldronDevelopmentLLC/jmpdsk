@@ -12,6 +12,7 @@ import NewSessionDialog from '../components/NewSessionDialog.vue'
 export const state = shallowRef({sessions: [], archived: [], status: {}, agents: []})
 export const runs = shallowRef({})        // remote turn state by session id
 export const workspace = shallowRef({title: '', repos: []})
+export const settings = shallowRef({macros: []})  // the app's, for every session
 export const changed = shallowRef([])      // paths of the last file change
 export const mapped = shallowRef([])  // the map's parts changed, by the last map event (GET /_map)
 export const artifacts = shallowRef(null)  // what agents published; null until loaded
@@ -183,6 +184,7 @@ export function connect(main = false) {
   es.addEventListener('terminal', e => onTerminal(JSON.parse(e.data)))
   es.addEventListener('agents', e => onAgents(JSON.parse(e.data)))
   es.addEventListener('workspace', e => onWorkspace(JSON.parse(e.data)))
+  es.addEventListener('settings', e => settings.value = JSON.parse(e.data))
   es.addEventListener('artifacts', e => artifacts.value = JSON.parse(e.data))
   es.addEventListener('terminals', e => listed.value = JSON.parse(e.data))
   es.addEventListener('issues', e => onIssues(JSON.parse(e.data)))
@@ -200,6 +202,7 @@ function load() {
   // page through its certificate warning but not the app's requests
   fetch('/_workspace').then(r => r.ok && r.json()).then(w => w && onWorkspace(w))
     .catch(e => untrusted.value = e instanceof TypeError && location.protocol === 'https:')
+  fetch('/_settings').then(r => r.ok && r.json()).then(s => s && (settings.value = s))
   fetch('/_artifacts').then(r => r.ok && r.json()).then(a => a && (artifacts.value = a))
   fetch('/_remote/terminal/list').then(r => r.ok && r.json()).then(l => l && (listed.value = l))
 }

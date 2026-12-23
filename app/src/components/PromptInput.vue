@@ -1,11 +1,13 @@
 <!-- The message box under a session's log.  Up and Down walk the
      sent prompts; [/] lists the slash commands; typing "/" completes them;
-     typing "#" searches issues and inserts a ref, "@" files and inserts a path. -->
+     typing "#" searches issues and inserts a ref, "@" files and inserts a path.
+     A macro button sends its message; what is typed stays. -->
 <script setup>
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
-import {runs, post, notes, can} from '../lib/store.js'
+import {runs, post, notes, can, settings} from '../lib/store.js'
 import {confirm} from '../lib/dialog.js'
 import Icon from './Icon.vue'
+import LucideIcon from './LucideIcon.vue'
 import {optsOf, accountOf} from '../lib/prefs.js'
 import {openDialog} from '../lib/dialog.js'
 import SettingsDialog from './SettingsDialog.vue'
@@ -51,13 +53,18 @@ function key(e) {
   if (e.key === 'ArrowUp') nextTick(() => t.setSelectionRange(0, 0))
 }
 
-async function send(force) {
-  const prompt = text.value.trim()
-  if (!prompt) return
+// True when sent
+async function submit(prompt, force) {
   const res = await post('send', {id, prompt, ...optsOf(props.x), force})
   if (res.warn === 'recent') return await confirm('This session was active in the last ' +
-    '3 minutes. It may be open in VS Code; messages can mix. Send anyway?', 'Send') && send(true)
-  if (res.error) return notes[id] = res.error
+    '3 minutes. It may be open in VS Code; messages can mix. Send anyway?', 'Send') && submit(prompt, true)
+  notes[id] = res.error || ''
+  return !res.error
+}
+
+async function send() {
+  const prompt = text.value.trim()
+  if (!prompt || !await submit(prompt)) return
   const used = prompt.match(/^\/([\w:-]+)/)?.[1]
   if (used) localStorage.setItem(RECENT, JSON.stringify([used, ...recent().filter(n => n !== used)].slice(0, 5)))
   // Long pastes stay out: the history is parsed on each Up or Down
@@ -155,6 +162,9 @@ const RECENT = 'jmpdsk-recent-cmds'  // last 5 slash commands sent, newest first
         <Icon n="cmd"/></button>
       <button v-if="can(mod, 'models')" class="ag-icon" title="Model, effort and permissions"
         @click="openDialog(SettingsDialog, {agent: mod, model: x.model, id, account: accountOf(x), opts: optsOf(x)})"><Icon n="settings"/></button>
+      <span v-if="settings.macros.length" class="sep"></span>
+      <button v-for="(m, i) in settings.macros" :key="i" class="ag-icon" :style="{color: m.color}" :title="m.text"
+        @click="submit(m.text)"><LucideIcon :n="m.icon"/></button>
       <span class="run" :class="{err}" :data-s="r.running && !err ? 'run' : ''">
         {{ err || (r.running ? r.stopping ? 'Stopping…' : 'Running…' : '') }}</span>
       <button v-if="r.running && can(mod, 'stop')" class="ag-btn stop" :disabled="r.stopping" @click="stop"><Icon n="stop"/>Stop</button>
@@ -170,6 +180,7 @@ const RECENT = 'jmpdsk-recent-cmds'  // last 5 slash commands sent, newest first
 textarea { resize: none; border: 0; outline: 0; padding: 2px; background: none; color: inherit;
   font: inherit; font-size: .9rem; max-height: 40vh; overflow: auto; }
 .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sep { width: 1px; height: 18px; background: var(--w-rule); }
 .run { margin-left: auto; font-size: .82rem; color: var(--w-muted); }
 .run.err { color: var(--w-sbx); }
 .run[data-s=run]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;

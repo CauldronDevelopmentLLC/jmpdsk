@@ -11,7 +11,7 @@ restart = threading.Event()  # set by POST /_restart: main() stops the server, e
 # SSE streams wait on cond; each counter counts changes of one kind
 cond = threading.Condition()
 versions = dict(files = 0, workspace = 0, agents = 0, remote = 0, artifacts = 0, open = 0, issues = 0, terminals = 0,
-  map = 0)
+  map = 0, settings = 0)
 
 
 def bump(*kinds):

@@ -109,6 +109,20 @@ All rewrite the workspace file, keeping its other keys, and answer
 `{"name": ...}`; the `workspace` event follows. Errors: 404 no such folder or repo, 409 a repo
 already or a prefix taken, 400 a bad prefix (capitals and digits).
 
+## GET /_settings, POST /_settings
+
+The app's settings, for every session and browser, in
+`~/.config/jmpdsk/settings.json`. `macros` are the message box's buttons;
+`icon` is a Lucide name:
+
+```json
+{"macros": [{"text": "Commit", "icon": "git-commit-horizontal", "color": "#6ea2f2"}]}
+```
+
+POST `{"macros": [...]}` replaces them all and answers the settings; the
+`settings` event follows. 400 for a blank text, a bad icon name or a color
+not `#rrggbb`.
+
 ## POST /_restart
 
 `{}` → `{}`, then, half a second later, the server stops as on SIGTERM: its
@@ -176,6 +190,7 @@ The last 100 files served are watched: a change sends `/<repo>/<path>`
   position.
 - `workspace`: the `/_workspace` body, when the workspace file changes.
 - `agents` (only with `?agents`): the `/_agents` body on every change.
+- `settings` (only with `?agents`): the `/_settings` body on every change.
 - `artifacts` (only with `?agents`): the `/_artifacts` body on every change.
 - `terminals` (only with `?agents`): the `/_remote/terminal/list` body on every
   change. See Terminals.

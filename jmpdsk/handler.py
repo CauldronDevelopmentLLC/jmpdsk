@@ -1,7 +1,7 @@
 'HTTP: repo files, widgets and the app; agents, hooks and SSE; remote actions.  See API.md.'
 import html, http.client, http.server, json, mimetypes, os, socketserver, sys, threading, time
 from urllib.parse import parse_qs, quote, unquote, urlparse
-from . import agents, approvals, artifacts, auth, files, issues, map, terminals, workspace
+from . import agents, approvals, artifacts, auth, files, issues, map, settings, terminals, workspace
 from .core import bump, cond, restart, versions
 
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -22,7 +22,7 @@ def restart_server(_):
 API = {'/_restart': restart_server, **{'/_artifacts/' + k: f for k, f in artifacts.POST.items()},
   '/_approvals/ask': agents.ask, '/_approvals/answer': approvals.answer, '/_map/groups': map.save,
   '/_workspace/repos/add': workspace.add_repo, '/_workspace/repos/remove': workspace.remove_repo,
-  '/_workspace/repos/edit': workspace.edit_repo}
+  '/_workspace/repos/edit': workspace.edit_repo, '/_settings': settings.save}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -104,6 +104,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     q = parse_qs(url.query)
     if url.path == '/_events': return self.events(parse_qs(url.query, keep_blank_values = True))
     if url.path == '/_workspace': return self.send_json(workspace.workspace_json)
+    if url.path == '/_settings': return self.send_json(settings.load())
     if url.path == '/_workspace/folders':
       return self.send_json(dict(folders = [f for f in workspace.folders() if f not in workspace.repos]))
     if url.path == '/_agents':
@@ -322,13 +323,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
   def events(self, q):
     '''Changed file URLs (unnamed), "workspace", "issues"; with agents also
-    "agents", "artifacts", "terminals", "remote" (the turn state) and "map"; with
-    open an "open" per artifact to show (an app window); with stream=<id> a
+    "agents", "artifacts", "terminals", "remote" (the turn state), "map" and
+    "settings"; with open an "open" per artifact to show (an app window); with stream=<id> a
     "terminal" per watched terminal's state and output (POST
     /_remote/terminal/watch).  One stream per window: the browser's few
     connections per host are left for requests.'''
     kinds = ('files', 'workspace', 'issues') + \
-      (('agents', 'artifacts', 'terminals', 'remote', 'map') if 'agents' in q else ()) + \
+      (('agents', 'artifacts', 'terminals', 'remote', 'map', 'settings') if 'agents' in q else ()) + \
       (('open',) if 'open' in q else ())
     sid, w, hold = q.get('stream', [None])[0], None, {}  # hold: kind -> not sent again before
     with cond:
@@ -355,6 +356,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
           elif k == 'workspace': msg += b'event: workspace\ndata: ' + workspace.workspace_json.encode() + b'\n\n'
           elif k == 'artifacts': msg += b'event: artifacts\ndata: ' + json.dumps(artifacts.listing()).encode() + b'\n\n'
           elif k == 'terminals': msg += b'event: terminals\ndata: ' + json.dumps(terminals.listing()).encode() + b'\n\n'
+          elif k == 'settings': msg += b'event: settings\ndata: ' + json.dumps(settings.load()).encode() + b'\n\n'
           elif k == 'remote': msg += b'event: remote\ndata: ' + agents.runs_json().encode() + b'\n\n'
           elif k == 'map':
             msg += b'event: map\ndata: ' + json.dumps([p for p in told if told[p] != map.counts[p]]).encode() + b'\n\n'
