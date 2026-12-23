@@ -130,7 +130,7 @@ def urls_of(p):
 
 
 def workspace():
-  return dict(title = ws.get('title', ''), home = os.path.expanduser('~'),
+  return dict(title = ws.get('title', ''), folder = folder, home = os.path.expanduser('~'),
     repos = [dict(key = k, **v) for k, v in repos.items()])
 
 

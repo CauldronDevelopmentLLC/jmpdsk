@@ -61,13 +61,14 @@ def resolve(root, rel):
 
 
 def complete(typed, folder, roots):
-  '''A path as typed, absolute, ~/ or relative to folder: {url, names}: its
-  URL if it is a file, in its repo (roots: name -> folder) if it has one, and
+  '''A path as typed, absolute, ~/ or relative to folder: {url, names, up}:
+  its URL if it is a file, in its repo (roots: name -> folder) if it has one,
   the names in its folder that start with its last part, that very name first,
-  then folders, which end in a /.'''
-  if typed == '~': return dict(url = None, names = ['~/'])
+  then folders, which end in a /, and the folder above, absolute (None at /).'''
+  if typed == '~': return dict(url = None, names = ['~/'], up = None)
   p = os.path.join(folder, os.path.expanduser(typed))
   d, start = os.path.split(p)
+  d = os.path.normpath(d)
   names, url = [], None
   try:
     with os.scandir(d) as l: names = [e.name + '/' * e.is_dir() for e in l
@@ -76,7 +77,8 @@ def complete(typed, folder, roots):
   if resolve('/', p):
     repo, root = next(((k, r) for k, r in roots.items() if resolve(r, p)), (OUTSIDE, '/'))
     url = quote(f'/{repo}/' + os.path.relpath(resolve(root, p), root))
-  return dict(url = url, names = sorted(names, key = lambda n: (n.rstrip('/') != start, n[-1] != '/', n.lower()))[:HITS])
+  return dict(url = url, names = sorted(names, key = lambda n: (n.rstrip('/') != start, n[-1] != '/', n.lower()))[:HITS],
+    up = None if d == '/' else os.path.join(os.path.dirname(d), ''))
 
 
 def kind(p):

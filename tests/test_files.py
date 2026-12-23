@@ -142,11 +142,15 @@ class Files(unittest.TestCase):
     self.assertEqual(self.get('/_f/nope/a.txt')[0], 404)
     # Typed paths complete, from the workspace's folder unless absolute; a repo's file has its repo URL
     find = lambda t: json.loads(self.get('/_files/complete?path=' + t.replace(' ', '%20'))[2])
-    self.assertEqual(find('OUT'), dict(url = None, names = ['out side/']))
-    self.assertEqual(find(p), dict(url = url, names = ['p.html']))
-    self.assertEqual(find('repo/a.py'), dict(url = '/repo/a.py', names = ['a.py']))
-    self.assertEqual(find('repo/n'), dict(url = None, names = ['new.log', 'new.txt']))
-    self.assertEqual(find('nope/x'), dict(url = None, names = []))
+    here = workspace.folder + '/'
+    top = os.path.dirname(workspace.folder) + '/'  # the folders above, normalized
+    self.assertEqual(find('OUT'), dict(url = None, names = ['out side/'], up = top))
+    self.assertEqual(find(p), dict(url = url, names = ['p.html'], up = here))
+    self.assertEqual(find('repo/a.py'), dict(url = '/repo/a.py', names = ['a.py'], up = here))
+    self.assertEqual(find('repo/n'), dict(url = None, names = ['new.log', 'new.txt'], up = here))
+    self.assertEqual(find('nope/x'), dict(url = None, names = [], up = here))
+    self.assertEqual(find('repo/../')['up'], top)
+    self.assertIsNone(find('/')['up'])
 
   def test_refused(self):
     for p in ['/repo/../secret.txt', '/repo/%2E%2E/secret.txt', '/repo/link.txt', '/repo/.git/HEAD',
