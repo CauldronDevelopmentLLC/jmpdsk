@@ -16,9 +16,15 @@ Every request needs one of:
   one, browsers would not send the Strict cookie when the link was on another
   site).
 
-Else 401 with a short HTML page. Only `GET /_cert` needs neither: the
-server's certificate (`application/x-x509-ca-cert`, saved as
-`jmpdsk-<port>.crt`), to trust in a browser; 404 with `--http`. A wrong `?token=` is a 401 even with a valid
+Else 401 with a short HTML page. Three GETs need neither:
+
+- `/_cert`: the server's certificate (`application/x-x509-ca-cert`, saved as
+  `jmpdsk-<port>.crt`), to trust in a browser; 404 with `--http`.
+- `/_/...`: the widgets, but not `/_/progress.json`.
+- `/_p/<key>/...`: a sandboxed page and its assets; the key signs it in (see
+  Pages).
+
+A wrong `?token=` is a 401 even with a valid
 cookie. The cookie is an HMAC of the token with a server secret: a new token
 (`jmpdsk token --new`) ends every session, also on a running server, and
 ends open SSE streams. A POST with the cookie also needs `Origin` (else

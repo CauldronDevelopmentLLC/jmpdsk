@@ -193,15 +193,8 @@ the CLI (`jmpdsk issue`, see AGENTS.md).
 
 Agents publish files, folders and local web servers with `jmpdsk artifact`
 (see AGENTS.md). Each shows under its session in the Agents tree and opens
-in a tab. The x on its row removes it; the files stay. 
-### HTML pages are sandboxed
-
-A page may come from a repo you cloned, so its scripts can't reach jmpdsk,
-your files or your sessions. It can load the images, styles, scripts and data
-files of its own repo, and nothing else. When it wants another site, such as a
-font server, a bar asks you to allow that site, or all. **Settings > Sites** lists what you allowed.
-
-Proxied web servers are not sandboxed, as they already run code on the machine.
+in a tab. The x on its row removes it; the files stay. HTML
+artifacts are [sandboxed](#html-pages).
 
 ## Less typing
 
@@ -331,6 +324,25 @@ self-signed certificate when it is first made; delete `cert.pem` and
 `--insecure` (the token then crosses the network in the clear).
 `--http-port N` adds plain HTTP on `127.0.0.1:N` beside HTTPS. Browsers can
 only POST from jmpdsk's own pages (the `Origin` check).
+
+### HTML pages
+
+A page may come from a repo you cloned, so every HTML page runs sandboxed. Its
+scripts can't reach jmpdsk, your sessions or your terminals. It can read only
+web assets (images, styles, scripts, JSON) in its own repo. A page outside the
+repos can read those in its folder and below. Opening a page's URL in a browser
+tab shows it inside jmpdsk, still sandboxed.
+
+When a page wants another site, such as a font server, a bar asks you.
+**Allow** adds that site. **Allow All** adds every site, so the page could send
+out what it can read. **Settings > Sites** lists what you allowed and takes it
+back.
+
+Proxied web servers are not sandboxed, as they already run code on the machine.
+
+The sandbox covers pages, not agents. A session in a cloned repo still follows
+its `CLAUDE.md` and runs the hooks in its `.claude/settings.json`. Look at both
+before you start one.
 
 ### What jmpdsk holds
 
